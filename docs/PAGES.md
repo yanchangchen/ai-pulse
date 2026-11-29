@@ -68,17 +68,30 @@ Sage & Memory Wiki work.
 
 ## `pages/6_Trend_Analytics.py`
 
-Baseline, emerging trends & longitudinal arcs (redesigned 2026-11-28; pure
-computations in `core/trend_stats.py`, tested in `tests/test_trend_stats.py`):
+Baseline, emerging trends & longitudinal arcs (redesigned 2026-11-28,
+reordered macro-first 2026-11-29; pure computations in `core/trend_stats.py`,
+tested in `tests/test_trend_stats.py`):
 
-- **Theme momentum (normalised)** — theme *share* of run articles + 3-run
-  moving average over a 30-run horizon (raw counts in an expander);
+- **🗓️ Monthly Macro Arcs (first)** — Tier-3 `monthly_syntheses` baselines
+  for **all 8 themes at once**: month selectbox (newest default), every
+  theme's macro prose rendered inline, dated milestones (verbatim links) in
+  a collapsed per-theme expander.
+- **🔮 Sage Landscape Briefing** — plain-prose cross-theme aggregation
+  ("what's happening / what's emerging / what to expect", no inline
+  citations) from `core/trend_synthesis.py`: reuses Sage's
+  `build_wiki_context` (all themes, Tier-3 rollups included) + gateway
+  `SAGE_CHAT` routing with a prose persona; citations stripped defensively.
+  Cached one-per-latest-run in `app_settings.trend_landscape_briefing`;
+  auto-regenerates when a newer run lands, 🔄 Regenerate button forces it,
+  failures show a notice and keep the stale briefing. Engine + grounding
+  captions as on the Sage page. Tested in `tests/test_trend_synthesis.py`.
+- **📊 Theme momentum (weekly)** — theme *share* of run articles averaged
+  per calendar week (Mon–Sun, `weekly_share_matrix`), rendered as grouped
+  **bar** charts over a 30-run horizon (raw per-run values in an expander);
   normalising removes source-volume noise.
 - **🚀 Baseline vs Emerging topics** — specialist keywords (weight ≥3) via
   `get_keyword_velocity`: last-3-run average vs prior-10-run baseline →
   emerging (≥1.5×), baseline (stable), fading (<½ baseline).
-- **🗓️ Monthly Macro Arcs** — Tier-3 `monthly_syntheses` per theme: macro
-  prose + dated milestones with verbatim links.
 - **Theme drilldown** — trajectory sparkline + chronological summaries; run
   lookups batched from the runs frame (was N+1 `get_run_by_id`).
 

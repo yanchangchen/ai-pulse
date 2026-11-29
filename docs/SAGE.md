@@ -55,6 +55,11 @@ Sage assembly", SUPABASE.md):
  Tier 1  articles + embeddings every article + its 768-dim meaning vector
 ```
 
+Read-only consumer outside the chat: `core/trend_synthesis.py` (Trend
+Analytics page's 🔮 Landscape Briefing) reuses `build_wiki_context` +
+`SAGE_CHAT` routing with its own citation-free prose persona — it does not
+modify Sage's prompts or assembly (docs/PAGES.md §6).
+
 `build_wiki_context()` (core/sage_agent.py) packs a ~40k-char budget:
 Tier-1 article evidence (~30%, hybrid retrieval, milestone-biased query when
 Tier 3 is active) + recent-2-dates full Tier-2 blocks + Tier-3 rollup blocks

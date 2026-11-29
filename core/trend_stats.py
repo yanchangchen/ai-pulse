@@ -33,6 +33,22 @@ def moving_average(df: pd.DataFrame, themes: List[str], window: int = 3) -> pd.D
     return out
 
 
+def weekly_share_matrix(share: pd.DataFrame, themes: List[str]) -> pd.DataFrame:
+    """Aggregate per-run theme shares into calendar weeks (Monday-start).
+
+    ``share`` is the ``theme_share_matrix`` output (``date`` + theme columns,
+    values in %). Each week's value is the mean of its runs' shares — equal
+    weight per run, so a high-volume day doesn't dominate the week. Returns
+    a DataFrame with a ``week`` column (the Monday's YYYY-MM-DD) plus one
+    column per theme, chronological ascending.
+    """
+    out = share[["date"] + list(themes)].copy()
+    dates = pd.to_datetime(out["date"])
+    monday = dates - pd.to_timedelta(dates.dt.weekday, unit="D")
+    out["week"] = monday.dt.strftime("%Y-%m-%d")
+    return out.groupby("week", sort=True)[list(themes)].mean().reset_index()
+
+
 def classify_keywords(
     velocity_rows: List[Dict],
     recent_n: int = 3,

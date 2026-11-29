@@ -8,6 +8,7 @@ from core.trend_stats import (
     moving_average,
     specialist_keywords,
     theme_share_matrix,
+    weekly_share_matrix,
 )
 
 
@@ -32,6 +33,30 @@ def test_moving_average_trailing():
     ma = moving_average(share, ["A"], window=3)
     assert ma.loc[0, "A"] == 50.0          # min_periods=1
     assert abs(ma.loc[2, "A"] - (50 + 0 + 50) / 3) < 1e-9
+
+
+def test_weekly_share_groups_by_monday_and_averages():
+    # 2026-11-02 is a Monday; 11-01 belongs to the prior week (Mon 10-26).
+    df = pd.DataFrame({
+        "date": ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-09"],
+        "total": [100, 100, 100, 100],
+        "A": [80, 20, 40, 60],
+        "B": [20, 80, 60, 40],
+    })
+    share = theme_share_matrix(df, ["A", "B"])
+    weekly = weekly_share_matrix(share, ["A", "B"])
+    assert list(weekly["week"]) == ["2026-10-26", "2026-11-02", "2026-11-09"]
+    row = weekly[weekly["week"] == "2026-11-02"].iloc[0]
+    assert abs(row["A"] - 30.0) < 1e-9  # mean of 20 and 40, equal weight per run
+    assert abs(row["B"] - 70.0) < 1e-9
+    assert weekly.loc[0, "A"] == 80.0   # single-run week keeps its share
+
+
+def test_weekly_share_empty_frame():
+    df = pd.DataFrame({"date": [], "total": [], "A": [], "B": []})
+    share = theme_share_matrix(df, ["A", "B"])
+    weekly = weekly_share_matrix(share, ["A", "B"])
+    assert weekly.empty and "week" in weekly.columns
 
 
 def _velocity(kw_counts, n_runs=13):

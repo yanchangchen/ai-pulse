@@ -1,7 +1,8 @@
 """
 AI Pulse - Trend Analytics Page
-Longitudinal trend intelligence: normalised theme momentum, baseline-vs-
-emerging keyword signals, monthly macro arcs (Tier 3), and per-theme
+Longitudinal trend intelligence, macro-first: monthly macro arcs (Tier 3)
+for every theme, Sage's plain-prose cross-theme landscape briefing, weekly
+theme momentum bars, baseline-vs-emerging keyword signals, and per-theme
 historical drilldowns.
 """
 
@@ -17,9 +18,15 @@ from core.shared_sidebar import render_sidebar_nav
 from core.bg_refresher import check_and_show_bg_status
 from core.trend_stats import (
     classify_keywords,
-    moving_average,
     specialist_keywords,
     theme_share_matrix,
+    weekly_share_matrix,
+)
+from core.trend_synthesis import (
+    generate_briefing,
+    is_fresh,
+    load_cached_briefing,
+    save_cached_briefing,
 )
 
 # Page configuration
@@ -68,20 +75,21 @@ def _load_theme_matrix(supabase, using_supabase):
 
 
 def _render_momentum(df_themes):
-    st.subheader("📊 Theme Momentum (normalised)")
+    st.subheader("📊 Theme Momentum (weekly)")
     st.caption(
-        "Share of each run's articles per theme — normalising away source-volume "
-        "noise — with a 3-run moving average. Raw counts are in the expander."
+        "Average share of each run's articles per theme, grouped into calendar "
+        "weeks (Mon–Sun) — normalising away source-volume noise and smoothing "
+        "day-to-day jitter. Raw per-run values are in the expander."
     )
     share = theme_share_matrix(df_themes, THEME_ORDER)
-    smoothed = moving_average(share, THEME_ORDER, window=3)
-    melted = smoothed.melt(id_vars=["date"], value_vars=THEME_ORDER,
-                           var_name="Theme", value_name="Share")
-    fig = px.line(melted, x="date", y="Share", color="Theme",
-                  color_discrete_map=THEME_COLORS, markers=True)
+    weekly = weekly_share_matrix(share, THEME_ORDER)
+    melted = weekly.melt(id_vars=["week"], value_vars=THEME_ORDER,
+                         var_name="Theme", value_name="Share")
+    fig = px.bar(melted, x="week", y="Share", color="Theme", barmode="group",
+                 color_discrete_map=THEME_COLORS)
     layout = get_plotly_theme_layout()
     layout.update({
-        "xaxis_title": "Run Date", "yaxis_title": "Share of run articles (%)",
+        "xaxis_title": "Week (Monday start)", "yaxis_title": "Avg share of run articles (%)",
         "legend": dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         "margin": dict(l=0, r=0, t=30, b=0),
     })
@@ -141,12 +149,11 @@ def _render_baseline_emerging(supabase, using_supabase):
 
 
 def _render_monthly_arcs(supabase, using_supabase):
-    st.divider()
-    st.subheader("🗓️ Monthly Macro Arcs (Tier 3)")
+    st.subheader("🗓️ Monthly Macro Arcs — the baseline for every theme")
     st.caption(
-        "The longitudinal story: pre-computed monthly syntheses per theme — the "
-        "month's arc plus dated milestones. Completed months are final; the "
-        "current month refreshes biweekly."
+        "The longitudinal story: pre-computed monthly syntheses (Tier 3) for "
+        "**all 8 themes** — each theme's month-long arc plus dated milestones. "
+        "Completed months are final; the current month refreshes biweekly."
     )
     if not using_supabase:
         st.info("Monthly arcs require Supabase cloud persistence.")
@@ -155,29 +162,93 @@ def _render_monthly_arcs(supabase, using_supabase):
     if not rows:
         st.info("No monthly syntheses yet — they generate once a month completes.")
         return
-    theme = st.selectbox("Theme:", THEME_ORDER, key="trend_arc_theme")
-    theme_rows = sorted(
-        [r for r in rows if r.get("theme_name") == theme],
-        key=lambda r: r.get("year_month", ""), reverse=True,
+    months = sorted(
+        {r.get("year_month", "") for r in rows if r.get("year_month")},
+        reverse=True,
     )
-    if not theme_rows:
-        st.info(f"No monthly arcs for {theme} yet.")
+    month = st.selectbox("Month:", months, index=0, key="trend_arc_month")
+    by_theme = {
+        r.get("theme_name"): r for r in rows if r.get("year_month") == month
+    }
+    for theme in THEME_ORDER:
+        r = by_theme.get(theme)
+        st.markdown(f"#### {theme}")
+        if not r:
+            st.caption(f"No arc for {theme} this month yet.")
+            continue
+        st.markdown(sanitize_summary_html(r.get("macro_summary", "")), unsafe_allow_html=True)
+        milestones = r.get("key_milestones") or []
+        milestones = [m for m in milestones if isinstance(m, dict)] if isinstance(milestones, list) else []
+        label = f"🔑 Key milestones ({len(milestones)}) · covers {r.get('source_run_count', 0)} runs"
+        with st.expander(label, expanded=False):
+            for m in milestones:
+                date_str = m.get("date") or ""
+                line = f"- **{date_str}** — {m.get('milestone', '')}" if date_str else f"- {m.get('milestone', '')}"
+                link = m.get("source_link")
+                if isinstance(link, str) and link.startswith("http"):
+                    line += f" [link →]({link})"
+                st.markdown(line)
+            if not milestones:
+                st.caption("No milestones recorded for this arc.")
+
+
+def _render_landscape_briefing(supabase, using_supabase, latest_run_ts):
+    st.divider()
+    st.subheader("🔮 Sage Landscape Briefing")
+    st.caption(
+        "Sage reads the archive across **all themes** — recent daily briefs, "
+        "monthly macro rollups, and article evidence — and writes one plain-prose "
+        "aggregation: what's happening, what's emerging, what to expect. No inline "
+        "citations; refreshed when a new run lands."
+    )
+    if not using_supabase:
+        st.info("The landscape briefing requires Supabase cloud persistence.")
         return
-    for r in theme_rows:
-        with st.expander(f"🗓️ {r.get('year_month', '')} — covers {r.get('source_run_count', 0)} runs", expanded=False):
-            st.markdown(sanitize_summary_html(r.get("macro_summary", "")), unsafe_allow_html=True)
-            milestones = r.get("key_milestones") or []
-            if isinstance(milestones, list) and milestones:
-                st.markdown("**Key milestones:**")
-                for m in milestones:
-                    if not isinstance(m, dict):
-                        continue
-                    date_str = m.get("date") or ""
-                    line = f"- **{date_str}** — {m.get('milestone', '')}" if date_str else f"- {m.get('milestone', '')}"
-                    link = m.get("source_link")
-                    if isinstance(link, str) and link.startswith("http"):
-                        line += f" [link →]({link})"
-                    st.markdown(line)
+
+    stale = load_cached_briefing(supabase)
+    force = st.button("🔄 Regenerate briefing", key="trend_briefing_regen")
+    payload = stale if (is_fresh(stale, latest_run_ts) and not force) else None
+    if payload is None:
+        with st.spinner("Sage is reading the archive across all themes..."):
+            fresh = generate_briefing(supabase, latest_run_ts)
+        if fresh.get("response"):
+            save_cached_briefing(supabase, fresh)
+            payload = fresh
+        else:
+            st.warning(fresh.get("notice") or "The briefing is unavailable right now.")
+            payload = stale  # a stale briefing beats none
+
+    if not payload:
+        return
+    st.markdown(payload["response"])
+    prov = payload.get("provenance") or {}
+    as_of = format_display_timestamp(payload.get("generated_at", ""))
+    if prov.get("model"):
+        fallback_tag = " · fallback" if prov.get("fallback_used") else ""
+        st.caption(
+            f"🧠 Engine: {prov.get('provider', '?')}/{prov.get('model')}{fallback_tag}"
+            f" · written {as_of}"
+        )
+    else:
+        st.caption(f"Written {as_of}")
+    g = payload.get("grounding") or {}
+    if g.get("date_count"):
+        rollup_note = ""
+        if g.get("tier3_block_count"):
+            _months = g.get("tier3_months") or []
+            _mrange = (
+                f"{_months[0]}→{_months[-1]}" if len(_months) > 1
+                else (_months[0] if _months else "")
+            )
+            rollup_note = f" · 🗓️ {g['tier3_block_count']} monthly rollups ({_mrange})"
+        article_note = (
+            f" · {g['article_count']} article evidence" if g.get("article_count") else ""
+        )
+        st.caption(
+            f"📚 Grounded in **{g.get('run_count', 0)}** summaries across "
+            f"**{g['date_count']}** dates ({g.get('date_range', '')})"
+            f"{article_note}{rollup_note}"
+        )
 
 
 def _render_drilldown(supabase, using_supabase, df_themes, df_runs):
@@ -242,9 +313,15 @@ def main() -> None:
         st.info("No historical runs found. Run the intelligence pipeline to accumulate data.")
         return
 
+    latest_run_ts = ""
+    if df_runs is not None and not df_runs.empty:
+        latest_run_ts = str(df_runs.iloc[-1].get("run_timestamp", ""))
+
+    _render_monthly_arcs(supabase, using_supabase)
+    _render_landscape_briefing(supabase, using_supabase, latest_run_ts)
+    st.divider()
     _render_momentum(df_themes)
     _render_baseline_emerging(supabase, using_supabase)
-    _render_monthly_arcs(supabase, using_supabase)
     _render_drilldown(supabase, using_supabase, df_themes, df_runs)
 
 
