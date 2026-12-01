@@ -115,8 +115,15 @@ def save_conversation(
     title: Optional[str] = None,
     theme_filter: Optional[str] = None,
     period_label: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    source_filter: Optional[str] = None,
 ) -> str:
     """Save or update a conversation thread in Supabase on demand (with local cache fallback).
+
+    Phase 9.3: ``date_from``/``date_to`` (resolved bounds, date_to exclusive)
+    and ``source_filter`` persist the exact research scope so loading a
+    thread restores the window it was researched under.
 
     Returns the conversation ID.
     """
@@ -141,6 +148,9 @@ def save_conversation(
                 title=title,
                 theme_filter=theme_filter,
                 period_label=period_label,
+                date_from=date_from,
+                date_to=date_to,
+                source_filter=source_filter,
             )
             if sb_res and sb_res.get("id"):
                 conv_id = str(sb_res["id"])
@@ -159,6 +169,9 @@ def save_conversation(
         "updated_at": now_str,
         "theme_filter": theme_filter,
         "period_label": period_label,
+        "date_from": date_from,
+        "date_to": date_to,
+        "source_filter": source_filter,
         "messages": messages,
     }
     _save_data(data)

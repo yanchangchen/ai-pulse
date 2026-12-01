@@ -530,7 +530,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 
 ---
 
-## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.2 landed)*
+## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.3 landed)*
 
 Opened from a full assessment of the conversation module. Findings and the
 remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
@@ -575,6 +575,42 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
     Scout). The conversation fold and the faithfulness judge keep the
     ORIGINAL message. "🔎 Interpreted as" caption when rewritten.
   - Kill switch `sage_condense_enabled`.
+- [x] **9.3 Scope fidelity (2026-12-02).**
+  - **Discovery:** the native `sage_conversations` table was never created
+    in the cloud project — threads have been living in the `sync_metadata`
+    fallback (`sage_conversations_store`) all along. Both migration files
+    are shipped (`supabase_migration_sage_conversations.sql` original +
+    `supabase_migration_sage_conversation_scope.sql` additive nullable
+    `date_from`/`date_to`/`source_filter`); application in the SQL editor
+    is pending (MCP execute_sql is read-only). The scope fields ride in
+    the shared save payload, so they persist via sync_metadata today and
+    flow into the native table automatically once migrated.
+  - Persistence: `save_conversation` / `save_sage_conversation` accept
+    `date_from`/`date_to` (resolved bounds, date_to exclusive) +
+    `source_filter`; local mirror stores them; all three UI save call
+    sites pass them (bar/rating sites read the resolved scope stashed in
+    `sage_resolved_*` session keys — the bar renders before scope
+    resolution).
+  - Restore: widget keys set directly (`sage_theme_select_input`,
+    `sage_period_select_input`, `sage_custom_start/end`) — plain session
+    keys lose to widget state on the rerun (latent pre-9.3 restore bug).
+    Stale "🍂 Current Month (…)" labels re-anchored by prefix; source
+    restored via a `sage_pending_source` handoff applied inside the scope
+    expander once the live source list is known.
+  - Stamping + annotation: every user/assistant message carries `scope`
+    (theme/period/bounds/source). Different-scope replies get a caption;
+    `fold_conversation` tags turns whose scope differs from the latest
+    message's `[scope then: theme · period · source]` — inert for
+    unstamped threads and the eval sets (byte-identical fold).
+  - Gate8: first post-9.3 run 0.912 vs the 1.000 snapshot tripped the
+    prev-leg; verified the eval-path prompt is byte-identical (no scope
+    stamps in eval messages; eval rows never enter the exemplar corpus)
+    → run variance, re-gated **PASSED 0.925**. Observed same-prompt
+    variance band across four runs: 0.887–1.000 — gate8's eps 0.02 is
+    tight against it; on a prev-leg failure, check prompt byte-identity
+    or run a same-day control before touching code.
+  - Tests: `test_sage_conversations.py` (+3 scope roundtrip/pass-through/
+    legacy-None), `test_sage_agent.py` (+4 fold scope annotation).
 - **Gate (PASSED 2026-12-02):** gate8 current **1.000** (8/8) vs live
   baseline 0.381 (n=16) and same-day pre-change control **0.975**.
   Methodology note: the first post-change run scored 0.887 and tripped the

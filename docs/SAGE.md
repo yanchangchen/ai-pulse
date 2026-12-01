@@ -293,12 +293,30 @@ theme_filter, period_label)`, `delete_conversation`,
   excluded from prompt folding and from rating/evidence widgets; the retry
   affordance is still pending (Phase 9.4).
 - `period_label` is the opaque preset label string (emoji included); stored
-  and restored verbatim, never parsed. (Known gap: a stale "Current Month
-  (…)" label silently restores as Last-30-Days in a later month — Phase 9.3.)
+  verbatim. **Phase 9.3 restore:** a stale "🍂 Current Month (…)" label is
+  re-anchored to the current month on load (prefix match), never silently
+  downgraded to Last-30-Days.
+- **Resolved scope persists (Phase 9.3):** `date_from`/`date_to` (exclusive
+  upper bound, matching preset resolution) and `source_filter` ride with
+  the thread; loading restores the exact window — including custom ranges
+  (`sage_custom_start/end`) and the source selectbox (applied once the live
+  source list is known). Widget keys are set directly on restore — plain
+  session keys alone lose to widget state on the rerun.
+- **Scope stamps (Phase 9.3):** every user/assistant message carries a
+  `scope` dict (theme/period/bounds/source). Replies grounded in a scope
+  different from the current one get a "🔭 Answered under a different
+  scope" caption, and `fold_conversation()` tags earlier turns
+  `[scope then: …]` in the prompt so scopes are never blended. Unstamped
+  legacy threads fold unchanged.
 - Auto-title: first user message, 50 chars. Auto-save after each reply when
   a saved thread is active.
 - Long threads are bounded at prompt time by `fold_conversation()` (§3),
   not at storage time — full history stays persisted and exportable.
+- **Storage note:** the native `sage_conversations` table migration
+  (`supabase_migration_sage_conversations.sql` +
+  `supabase_migration_sage_conversation_scope.sql`) is pending application
+  in the Supabase SQL Editor; until then threads (scope fields included)
+  persist via the `sync_metadata` fallback, which carries the full payload.
 
 ---
 

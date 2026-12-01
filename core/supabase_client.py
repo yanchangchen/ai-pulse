@@ -1939,11 +1939,20 @@ class SupabaseManager:
         title: Optional[str] = None,
         theme_filter: Optional[str] = None,
         period_label: Optional[str] = None,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        source_filter: Optional[str] = None,
     ) -> Optional[Dict]:
         """Save or update a Sage conversation in Supabase.
 
         Attempts table `sage_conversations`. If the table does not exist yet,
         it automatically persists to `sync_metadata` under key 'sage_conversations_store'.
+
+        Phase 9.3: ``date_from``/``date_to``/``source_filter`` persist the
+        RESOLVED research scope (date_to exclusive, matching the UI preset
+        resolution).  They ride in the payload for both stores; the native
+        table needs `supabase_migration_sage_conversation_scope.sql` — until
+        it is applied, the sync_metadata fallback carries them unchanged.
         """
         import uuid
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -1959,6 +1968,9 @@ class SupabaseManager:
             "title": title,
             "theme_filter": theme_filter,
             "period_label": period_label,
+            "date_from": date_from,
+            "date_to": date_to,
+            "source_filter": source_filter,
             "messages": messages,
             "updated_at": now_iso,
         }

@@ -1370,6 +1370,56 @@ class TestFoldConversation:
         assert "conversation memory, NOT evidence" in SAGE_SYSTEM_PROMPT
 
 
+class TestFoldScopeAnnotation:
+    """Phase 9.3: turns answered under a different scope are tagged."""
+
+    _SCOPE_A = {"theme": "Robotics & Embodied AI", "period": "⚡ Last 7 Days",
+                "date_from": "2026-11-25", "date_to": "2026-12-03", "source": None}
+    _SCOPE_B = {"theme": None, "period": "📅 Last 30 Days",
+                "date_from": "2026-11-02", "date_to": "2026-12-03", "source": None}
+
+    def test_scope_change_tags_earlier_turns_only(self):
+        msgs = [
+            {"role": "user", "content": "q1", "scope": self._SCOPE_A},
+            {"role": "assistant", "content": "a1", "scope": self._SCOPE_A},
+            {"role": "user", "content": "q2", "scope": self._SCOPE_B},
+        ]
+        out = fold_conversation(msgs)
+        assert out.count("[scope then: Robotics & Embodied AI · ⚡ Last 7 Days · All Sources]") == 2
+        assert "User: q2" in out  # current-scope turn untagged
+        assert out.endswith("\n\nSage:")
+
+    def test_same_scope_no_tags(self):
+        msgs = [
+            {"role": "user", "content": "q1", "scope": self._SCOPE_B},
+            {"role": "assistant", "content": "a1", "scope": self._SCOPE_B},
+            {"role": "user", "content": "q2", "scope": self._SCOPE_B},
+        ]
+        assert "[scope then:" not in fold_conversation(msgs)
+
+    def test_unstamped_legacy_fold_unchanged(self):
+        msgs = [
+            {"role": "user", "content": "q1"},
+            {"role": "assistant", "content": "a1"},
+            {"role": "user", "content": "q2", "scope": self._SCOPE_B},
+        ]
+        out = fold_conversation(msgs)
+        # No latest-scope comparison target for unstamped turns → no tags.
+        assert "[scope then:" not in out
+        assert "User: q1" in out and "Sage: a1" in out
+
+    def test_scope_tag_survives_condensation(self):
+        msgs = []
+        for i in range(8):
+            scope = self._SCOPE_A if i < 4 else self._SCOPE_B
+            msgs.append({"role": "user", "content": f"Question {i}", "scope": scope})
+            msgs.append({"role": "assistant", "content": f"Answer {i} " + "x" * 2000, "scope": scope})
+        msgs.append({"role": "user", "content": "final q", "scope": self._SCOPE_B})
+        out = fold_conversation(msgs)
+        digest = out.split("=== END EARLIER CONVERSATION ===")[0]
+        assert "[scope then:" in digest  # older scope-A turns tagged in digest
+
+
 class TestIsNoticeResponse:
     def test_notice_strings_detected(self):
         assert is_notice_response("⚠️ *Sage Notice: All engines failed.* details")

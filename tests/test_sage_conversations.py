@@ -134,3 +134,48 @@ def test_supabase_preferred_when_available(temp_conv_file):
         assert del_ok is True
         mock_mgr.delete_sage_conversation.assert_called_once_with("sb-123")
 
+
+# ---------------------------------------------------------------------------
+# Phase 9.3 — resolved scope persistence
+# ---------------------------------------------------------------------------
+
+def test_scope_roundtrip_local(temp_conv_file):
+    cid = save_conversation(
+        messages=[{"role": "user", "content": "q"}],
+        title="Scope Thread",
+        theme_filter="Robotics & Embodied AI",
+        period_label="🗓️ Custom Date Range",
+        date_from="2026-09-01",
+        date_to="2026-10-01",
+        source_filter="OpenAI Blog",
+    )
+    conv = get_conversation(cid)
+    assert conv["date_from"] == "2026-09-01"
+    assert conv["date_to"] == "2026-10-01"
+    assert conv["source_filter"] == "OpenAI Blog"
+
+
+def test_scope_passed_to_supabase(temp_conv_file):
+    mock_mgr = MagicMock()
+    mock_mgr.is_available.return_value = True
+    mock_mgr.save_sage_conversation.return_value = {"id": "sb-scope"}
+    with patch("core.supabase_client.get_supabase_manager", return_value=mock_mgr):
+        save_conversation(
+            messages=[{"role": "user", "content": "q"}],
+            date_from="2026-09-01",
+            date_to="2026-10-01",
+            source_filter="OpenAI Blog",
+        )
+    kwargs = mock_mgr.save_sage_conversation.call_args.kwargs
+    assert kwargs["date_from"] == "2026-09-01"
+    assert kwargs["date_to"] == "2026-10-01"
+    assert kwargs["source_filter"] == "OpenAI Blog"
+
+
+def test_scope_defaults_none_for_legacy_saves(temp_conv_file):
+    cid = save_conversation(messages=[{"role": "user", "content": "q"}])
+    conv = get_conversation(cid)
+    assert conv["date_from"] is None
+    assert conv["date_to"] is None
+    assert conv["source_filter"] is None
+

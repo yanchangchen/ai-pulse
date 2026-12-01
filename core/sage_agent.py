@@ -1118,6 +1118,14 @@ def is_notice_response(text: Any) -> bool:
     return t == _ENGINE_UNAVAILABLE_MSG or t.startswith("⚠️ *Sage Notice")
 
 
+def _format_scope(scope: Dict) -> str:
+    """Compact human-readable research scope for prompt annotations."""
+    theme = scope.get("theme") or "All Themes"
+    period = scope.get("period") or "archive default"
+    source = scope.get("source") or "All Sources"
+    return f"{theme} · {period} · {source}"
+
+
 def fold_conversation(
     messages: List[Dict[str, str]], settings: Optional[Dict] = None,
 ) -> str:
@@ -1132,6 +1140,12 @@ def fold_conversation(
     digest is extractive (``_condense_text``) — deterministic, no extra LLM
     call.  Notice messages (``kind == "notice"``) never enter the prompt.
 
+    Phase 9.3: messages may carry a ``scope`` dict (the research scope they
+    were sent/answered under).  Turns whose scope differs from the LATEST
+    message's scope are tagged ``[scope then: …]`` so the model never blends
+    answers grounded in a different window/theme/source.  Unstamped
+    messages (legacy threads, eval sets) fold exactly as before.
+
     Returns the conversation block ending in ``"\\n\\nSage:"`` — shared by
     the fast path and the deep pipeline's Analyst prompt.
     """
@@ -1142,9 +1156,14 @@ def fold_conversation(
         m for m in (messages or [])
         if m.get("content") and m.get("kind") != "notice"
     ]
+    latest_scope = msgs[-1].get("scope") if msgs else None
 
     def _label(m: Dict) -> str:
-        return "User" if m.get("role") == "user" else "Sage"
+        base = "User" if m.get("role") == "user" else "Sage"
+        scope = m.get("scope")
+        if scope and latest_scope and scope != latest_scope:
+            base += f" [scope then: {_format_scope(scope)}]"
+        return base
 
     def _verbatim(ms: List[Dict]) -> str:
         return "\n\n".join(f"{_label(m)}: {m['content']}" for m in ms)

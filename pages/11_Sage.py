@@ -95,12 +95,16 @@ def _render_reply_rating(msg, idx):
                 msg["feedback_rating"] = clicked
                 msg["feedback_id"] = row.get("id")
                 if st.session_state.get("sage_current_conv_id"):
+                    _rate_theme = st.session_state.get("sage_selected_theme")
                     save_conversation(
                         messages=st.session_state.sage_messages,
                         conv_id=st.session_state.sage_current_conv_id,
                         title=st.session_state.get("sage_conv_title") or None,
-                        theme_filter=st.session_state.get("sage_selected_theme"),
+                        theme_filter=None if _rate_theme == "All Themes" else _rate_theme,
                         period_label=st.session_state.get("sage_period_preset"),
+                        date_from=st.session_state.get("sage_resolved_date_from"),
+                        date_to=st.session_state.get("sage_resolved_date_to"),
+                        source_filter=st.session_state.get("sage_resolved_source"),
                     )
                 st.toast("Thanks — your rating feeds Sage's improvement loop.", icon="🙏")
                 st.rerun()
@@ -168,7 +172,7 @@ def _render_sage(supabase):
     """The Sage chat interface: conversations, scope control, fast/deep modes."""
     from core.sage_agent import (
         SAGE_INTRO, build_wiki_context, chat_with_sage,
-        condense_question, is_notice_response,
+        condense_question, is_notice_response, _format_scope,
     )
     from core.sage_pipeline import chat_with_sage_deep
     from core.evaluator import record_sage_faithfulness
@@ -203,6 +207,16 @@ def _render_sage(supabase):
 
     today = date.today()
 
+    # Period presets (hoisted so conversation restore can validate against
+    # the same option list the scope expander renders).
+    period_options = [
+        "📅 Last 30 Days",
+        "⚡ Last 7 Days",
+        f"🍂 Current Month ({today.strftime('%B %Y')})",
+        "♾️ Full Archive (All Available Dates)",
+        "🗓️ Custom Date Range",
+    ]
+
     # -------------------------------------------------------------------------
     # 1. Conversation Management Bar
     # -------------------------------------------------------------------------
@@ -235,10 +249,38 @@ def _render_sage(supabase):
                 st.session_state.sage_messages = loaded.get("messages", [])
                 st.session_state.sage_current_conv_id = loaded.get("id")
                 st.session_state.sage_conv_title = loaded.get("title", "")
-                if loaded.get("theme_filter"):
+                # Phase 9.3: restore the exact research scope.  Widget keys
+                # are set directly — plain session keys alone lose to the
+                # widget's own persisted state on the rerun.
+                if loaded.get("theme_filter") and loaded["theme_filter"] in (["All Themes"] + THEME_ORDER):
                     st.session_state.sage_selected_theme = loaded["theme_filter"]
+                    st.session_state["sage_theme_select_input"] = loaded["theme_filter"]
                 if loaded.get("period_label"):
-                    st.session_state.sage_period_preset = loaded["period_label"]
+                    label = loaded["period_label"]
+                    # A saved "Current Month (November 2026)" label goes
+                    # stale — re-anchor to the current month instead of
+                    # silently falling back to Last 30 Days.
+                    if label.startswith("🍂 Current Month"):
+                        label = f"🍂 Current Month ({today.strftime('%B %Y')})"
+                    if label in period_options:
+                        st.session_state.sage_period_preset = label
+                        st.session_state["sage_period_select_input"] = label
+                # Custom ranges restore their exact resolved bounds
+                # (date_to is stored exclusive; the UI end date inclusive).
+                if loaded.get("date_from"):
+                    try:
+                        st.session_state["sage_custom_start"] = date.fromisoformat(str(loaded["date_from"])[:10])
+                    except ValueError:
+                        pass
+                if loaded.get("date_to"):
+                    try:
+                        st.session_state["sage_custom_end"] = date.fromisoformat(str(loaded["date_to"])[:10]) - timedelta(days=1)
+                    except ValueError:
+                        pass
+                if loaded.get("source_filter"):
+                    # Applied inside the scope expander once the live source
+                    # list is known (a vanished source is simply dropped).
+                    st.session_state["sage_pending_source"] = loaded["source_filter"]
                 st.rerun()
 
     with col_new:
@@ -252,12 +294,18 @@ def _render_sage(supabase):
         can_save = len(st.session_state.sage_messages) > 0
         save_label = "💾 Update" if st.session_state.sage_current_conv_id else "💾 Save"
         if st.button(save_label, key="sage_btn_save", disabled=not can_save, help="Save conversation to persistent history"):
+            # The bar renders before scope resolution — read the resolved
+            # scope stashed in session state by the previous run.
+            _bar_theme = st.session_state.get("sage_selected_theme")
             saved_id = save_conversation(
                 messages=st.session_state.sage_messages,
                 conv_id=st.session_state.sage_current_conv_id,
                 title=st.session_state.sage_conv_title or None,
-                theme_filter=st.session_state.sage_selected_theme,
+                theme_filter=None if _bar_theme == "All Themes" else _bar_theme,
                 period_label=st.session_state.sage_period_preset,
+                date_from=st.session_state.get("sage_resolved_date_from"),
+                date_to=st.session_state.get("sage_resolved_date_to"),
+                source_filter=st.session_state.get("sage_resolved_source"),
             )
             st.session_state.sage_current_conv_id = saved_id
             st.toast("✅ Conversation saved!", icon="💾")
@@ -301,14 +349,13 @@ def _render_sage(supabase):
         c_period, c_theme, c_src = st.columns(3)
 
         with c_period:
-            period_options = [
-                "📅 Last 30 Days",
-                "⚡ Last 7 Days",
-                f"🍂 Current Month ({today.strftime('%B %Y')})",
-                "♾️ Full Archive (All Available Dates)",
-                "🗓️ Custom Date Range",
-            ]
-            current_preset_idx = period_options.index(st.session_state.sage_period_preset) if st.session_state.sage_period_preset in period_options else 0
+            # Safety net for a stale Current-Month label reaching the widget
+            # (restore normalises it; this covers any other path).
+            _preset = st.session_state.sage_period_preset
+            if _preset not in period_options and _preset.startswith("🍂 Current Month"):
+                _preset = next(o for o in period_options if o.startswith("🍂 Current Month"))
+                st.session_state.sage_period_preset = _preset
+            current_preset_idx = period_options.index(_preset) if _preset in period_options else 0
             selected_preset = st.selectbox(
                 "Time Period",
                 period_options,
@@ -333,6 +380,11 @@ def _render_sage(supabase):
                 unique_sources = supabase.get_unique_sources()
                 if unique_sources:
                     sources.extend(unique_sources)
+            # Phase 9.3: apply a restored thread's source scope once the live
+            # source list is known (dropped silently if the source vanished).
+            _pending_src = st.session_state.pop("sage_pending_source", None)
+            if _pending_src and _pending_src in sources:
+                st.session_state["sage_source_select_input"] = _pending_src
             selected_source = st.selectbox("Source Filter", sources, key="sage_source_select_input")
 
         # Resolve date boundaries based on preset
@@ -377,6 +429,19 @@ def _render_sage(supabase):
 
     active_theme_filter = None if st.session_state.sage_selected_theme == "All Themes" else st.session_state.sage_selected_theme
     active_source_filter = None if (not 'selected_source' in locals() or selected_source == "All Sources") else selected_source
+
+    # Phase 9.3: the resolved scope — stamped on every turn, persisted with
+    # the thread, and readable by the rating widget's save call site.
+    st.session_state["sage_resolved_date_from"] = resolved_date_from
+    st.session_state["sage_resolved_date_to"] = resolved_date_to
+    st.session_state["sage_resolved_source"] = active_source_filter
+    active_scope = {
+        "theme": active_theme_filter,
+        "period": st.session_state.sage_period_preset,
+        "date_from": resolved_date_from,
+        "date_to": resolved_date_to,
+        "source": active_source_filter,
+    }
 
     # Phase 7: opt-in deep-research pipeline (default off — the fast single
     # call stays the default for casual questions).  Persisted per session.
@@ -428,6 +493,11 @@ def _render_sage(supabase):
             if msg["role"] == "assistant" and msg.get("kind") != "notice":
                 _render_sage_article_evidence(msg.get("articles"))
                 _render_reply_rating(msg, _idx)
+                # Phase 9.3: flag replies grounded in a different scope than
+                # the current one — their evidence window may no longer apply.
+                _msg_scope = msg.get("scope")
+                if _msg_scope and _msg_scope != active_scope:
+                    st.caption(f"🔭 Answered under a different scope: {_format_scope(_msg_scope)}")
 
     # Chat input
     user_input = st.chat_input("Ask Sage anything about AI trends...")
@@ -436,7 +506,9 @@ def _render_sage(supabase):
         # Display user message immediately
         with st.chat_message("user", avatar="👤"):
             st.markdown(user_input)
-        st.session_state.sage_messages.append({"role": "user", "content": user_input})
+        st.session_state.sage_messages.append(
+            {"role": "user", "content": user_input, "scope": active_scope}
+        )
 
         # Build context and get Sage's response
         with st.chat_message("assistant", avatar="🔮"):
@@ -555,6 +627,7 @@ def _render_sage(supabase):
         if reply_articles:
             assistant_msg["articles"] = reply_articles
         assistant_msg["answer_mode"] = "deep" if deep_mode else "fast"
+        assistant_msg["scope"] = active_scope
         # Phase 9.1/9.4: engine-failure notices are marked so they never
         # re-enter prompts as Sage turns (fold_conversation excludes them).
         if is_notice_response(sage_response):
@@ -567,8 +640,11 @@ def _render_sage(supabase):
                 messages=st.session_state.sage_messages,
                 conv_id=st.session_state.sage_current_conv_id,
                 title=st.session_state.sage_conv_title or None,
-                theme_filter=st.session_state.sage_selected_theme,
+                theme_filter=active_theme_filter,
                 period_label=st.session_state.sage_period_preset,
+                date_from=resolved_date_from,
+                date_to=resolved_date_to,
+                source_filter=active_source_filter,
             )
 
         st.rerun()
