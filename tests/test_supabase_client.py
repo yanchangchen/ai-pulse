@@ -57,10 +57,63 @@ def _query_chain(rows):
     q.eq.return_value = q
     q.gte.return_value = q
     q.lte.return_value = q
+    q.in_.return_value = q
     q.order.return_value = q
     q.limit.return_value = q
     q.execute.return_value = MagicMock(data=rows)
     return q
+
+
+def test_get_theme_article_counts_by_run_chunks_and_bounds():
+    """Theme counts are fetched per 50-run chunk so PostgREST's 1000-row cap
+    can't truncate the archive."""
+    manager = SupabaseManager()
+    manager.available = True
+    runs_q = _query_chain([{
+        "id": "r1", "run_timestamp": "2026-12-01T00:00:00+00:00",
+        "run_date": "2026-12-01",
+    }])
+    sum_q = _query_chain([{
+        "run_id": "r1", "theme_name": "Agentic Systems & DevTools",
+        "article_count": 3,
+    }])
+    manager.client = MagicMock()
+    manager.client.table.side_effect = lambda name: runs_q if name == "trend_runs" else sum_q
+
+    rows = manager.get_theme_article_counts_by_run(date_from="2026-11-01T00:00:00+00:00")
+
+    runs_q.gte.assert_called_with("run_timestamp", "2026-11-01T00:00:00+00:00")
+    sum_q.in_.assert_called_with("run_id", ["r1"])
+    assert rows == [{
+        "run_id": "r1", "run_timestamp": "2026-12-01T00:00:00+00:00",
+        "run_date": "2026-12-01", "theme_name": "Agentic Systems & DevTools",
+        "count": 3,
+    }]
+
+
+def test_get_keyword_velocity_since_ts_and_chunked_articles():
+    """Trend Analytics pulls a date window; articles come in one chunked
+    query rather than one round-trip per run."""
+    manager = SupabaseManager()
+    manager.available = True
+    runs_q = _query_chain([{
+        "id": "r1", "run_timestamp": "2026-12-01T00:00:00+00:00",
+        "run_date": "2026-12-01",
+    }])
+    art_q = _query_chain([{
+        "run_id": "r1", "title": "Rocket progress", "summary": "More rocket news",
+    }])
+    manager.client = MagicMock()
+    manager.client.table.side_effect = lambda name: runs_q if name == "trend_runs" else art_q
+
+    rows = manager.get_keyword_velocity(
+        ["rocket", "quiet"], limit=5, since_ts="2026-11-01T00:00:00+00:00",
+    )
+
+    runs_q.gte.assert_called_with("run_timestamp", "2026-11-01T00:00:00+00:00")
+    art_q.in_.assert_called_with("run_id", ["r1"])
+    assert rows[0]["keyword"] == "rocket" and rows[0]["count"] == 2
+    assert rows[1]["keyword"] == "quiet" and rows[1]["count"] == 0
 
 
 def test_get_articles_for_context_applies_filters():

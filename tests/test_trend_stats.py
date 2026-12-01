@@ -1,14 +1,18 @@
 """Tests for core/trend_stats.py and the theme coverage helper."""
 
+from datetime import datetime, timedelta
+
 import pandas as pd
 
 from core.history_manager import theme_coverage_counts
 from core.trend_stats import (
     classify_keywords,
+    classify_keywords_by_time,
     moving_average,
     specialist_keywords,
     theme_share_matrix,
     weekly_share_matrix,
+    weekly_share_sd,
 )
 
 
@@ -47,7 +51,7 @@ def test_weekly_share_groups_by_monday_and_averages():
     weekly = weekly_share_matrix(share, ["A", "B"])
     assert list(weekly["week"]) == ["2026-10-26", "2026-11-02", "2026-11-09"]
     row = weekly[weekly["week"] == "2026-11-02"].iloc[0]
-    assert abs(row["A"] - 30.0) < 1e-9  # mean of 20 and 40, equal weight per run
+    assert abs(row["A"] - 30.0) < 1e-9  # mean of 20 and 40, equal weight per day
     assert abs(row["B"] - 70.0) < 1e-9
     assert weekly.loc[0, "A"] == 80.0   # single-run week keeps its share
 
@@ -57,6 +61,29 @@ def test_weekly_share_empty_frame():
     share = theme_share_matrix(df, ["A", "B"])
     weekly = weekly_share_matrix(share, ["A", "B"])
     assert weekly.empty and "week" in weekly.columns
+
+
+def test_weekly_collapses_same_day_runs_before_week_mean():
+    # Two runs on 11-02 (A: 80, 20) and one on 11-03 (A: 0). Day-equal
+    # aggregation gives (50 + 0) / 2 = 25 — not the run-equal (80+20+0)/3.
+    df = pd.DataFrame({
+        "date": ["2026-11-02", "2026-11-02", "2026-11-03"],
+        "total": [100, 100, 100],
+        "A": [80, 20, 0],
+        "B": [20, 80, 100],
+    })
+    share = theme_share_matrix(df, ["A", "B"])
+    weekly = weekly_share_matrix(share, ["A", "B"])
+    assert abs(weekly.loc[0, "A"] - 25.0) < 1e-9
+
+    sd = weekly_share_sd(share, ["A", "B"])
+    assert abs(sd.loc[0, "A"] - 25.0) < 1e-9  # population sd of day means 50, 0
+
+
+def test_weekly_sd_single_day_week_is_zero():
+    df = pd.DataFrame({"date": ["2026-11-02"], "total": [100], "A": [40], "B": [60]})
+    share = theme_share_matrix(df, ["A", "B"])
+    assert weekly_share_sd(share, ["A", "B"]).loc[0, "A"] == 0.0
 
 
 def _velocity(kw_counts, n_runs=13):
@@ -110,6 +137,64 @@ def test_missing_runs_count_zero():
 def test_empty_velocity():
     sig = classify_keywords([])
     assert sig["emerging"] == [] and sig["n_recent_runs"] == 0
+
+
+# ---------------------------------------------------------------------------
+# classify_keywords_by_time (date windows, day-equal weighting)
+# ---------------------------------------------------------------------------
+
+_ANCHOR = datetime(2026, 12, 1)
+
+
+def _day_ts(days_before: int, hour: int = 0) -> str:
+    return (_ANCHOR - timedelta(days=days_before)).replace(hour=hour).isoformat()
+
+
+def test_time_windows_use_days_not_runs():
+    rows = []
+    for d in range(70):  # one run/day: 14 recent days, the prior 56 baseline
+        recent = d < 14
+        rows += [
+            {"run_timestamp": _day_ts(d), "keyword": "rocket",
+             "count": 6 if recent else 0},
+            {"run_timestamp": _day_ts(d), "keyword": "steady", "count": 5},
+            {"run_timestamp": _day_ts(d), "keyword": "oldnews",
+             "count": 1 if recent else 8},
+        ]
+    sig = classify_keywords_by_time(rows, recent_days=14, baseline_days=56)
+    assert sig["n_recent_days"] == 14 and sig["n_baseline_days"] == 56
+    assert sig["n_recent_runs"] == 14
+    assert [t[0] for t in sig["emerging"]] == ["rocket"]
+    assert sig["emerging"][0][3] == 99.0  # zero baseline -> capped inf ratio
+    assert "steady" in [t[0] for t in sig["baseline"]]
+    assert [t[0] for t in sig["fading"]] == ["oldnews"]
+
+
+def test_time_windows_average_runs_within_a_day():
+    # Day 0 has two runs (6 each, duplicate coverage); day 1 has one run (0).
+    # Day-equal means are 6 and 0 -> recent avg 3.0, not (6+6+0)/3 = 4.0.
+    rows = [
+        {"run_timestamp": _day_ts(0, 1), "keyword": "spike", "count": 6},
+        {"run_timestamp": _day_ts(0, 2), "keyword": "spike", "count": 6},
+        {"run_timestamp": _day_ts(1), "keyword": "spike", "count": 0},
+    ]
+    sig = classify_keywords_by_time(rows, recent_days=2, baseline_days=2)
+    assert sig["emerging"][0][1] == 3.0
+
+
+def test_time_windows_ignore_runs_outside_the_window():
+    rows = [
+        {"run_timestamp": _day_ts(0), "keyword": "fresh", "count": 4},
+        {"run_timestamp": _day_ts(90), "keyword": "fresh", "count": 40},
+    ]
+    sig = classify_keywords_by_time(rows, recent_days=14, baseline_days=56)
+    assert sig["n_baseline_days"] == 0
+    assert sig["emerging"][0] == ("fresh", 4.0, 0.0, 99.0)
+
+
+def test_time_windows_empty():
+    sig = classify_keywords_by_time([])
+    assert sig["emerging"] == [] and sig["n_recent_days"] == 0
 
 
 def test_specialist_keywords_weight_filter_and_dedupe():

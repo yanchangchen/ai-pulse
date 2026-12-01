@@ -1,14 +1,17 @@
 """
 AI Pulse - Trend Analytics Page
-Longitudinal trend intelligence, macro-first: monthly macro arcs (Tier 3)
-for every theme, Sage's plain-prose cross-theme landscape briefing, weekly
-theme momentum bars, baseline-vs-emerging keyword signals, and per-theme
-historical drilldowns.
+Longitudinal trend intelligence: Sage's plain-prose cross-theme landscape
+briefing leads, then monthly macro arcs (Tier 3) for every theme, weekly
+theme momentum (100% stacked composition + per-theme trend small multiples),
+baseline-vs-emerging keyword signals, and per-theme historical drilldowns.
 """
 
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+from datetime import datetime, timedelta
 
 from config.themes import THEMES, THEME_ORDER, THEME_COLORS
 from core.history_manager import load_full_history
@@ -17,10 +20,11 @@ from core.design_system import apply_design_system, get_plotly_theme_layout, san
 from core.shared_sidebar import render_sidebar_nav
 from core.bg_refresher import check_and_show_bg_status
 from core.trend_stats import (
-    classify_keywords,
+    classify_keywords_by_time,
     specialist_keywords,
     theme_share_matrix,
     weekly_share_matrix,
+    weekly_share_sd,
 )
 from core.trend_synthesis import (
     generate_briefing,
@@ -38,112 +42,236 @@ st.set_page_config(
 
 apply_design_system()
 
-RUNS_HORIZON = 30          # ~a month of runs, not a week
-RECENT_WINDOW = 3          # "now" for emerging detection
-BASELINE_WINDOW = 10       # trailing baseline
+TREND_DAYS = 90            # time window (runs/day is 1–18, so runs are not a unit)
+MIN_RUN_ARTICLES = 20      # micro-runs distort per-run theme shares
+RECENT_DAYS = 14           # "now" for emerging detection
+BASELINE_DAYS = 56         # trailing 8-week baseline
+
+
+def _iso_days_before(ts: str, days: int):
+    """ISO timestamp ``days`` before ``ts`` (None when unparseable)."""
+    try:
+        anchor = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return (anchor - timedelta(days=days)).isoformat()
+
+
+def _rgba(hex_color: str, alpha: float) -> str:
+    """#RRGGBB -> rgba() for translucent confidence bands."""
+    h = str(hex_color).lstrip("#")
+    if len(h) != 6:
+        return f"rgba(31,119,180,{alpha})"
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return f"rgba({r},{g},{b},{alpha})"
 
 
 def _load_theme_matrix(supabase, using_supabase):
-    """Per-run theme article counts + totals, chronological ascending."""
+    """Per-run theme article counts + totals over the last TREND_DAYS,
+    chronological ascending. Two bulk queries on Supabase (not 1+N)."""
     if using_supabase:
         with st.spinner("Loading longitudinal metrics from Supabase..."):
-            runs_summary = supabase.get_runs_summary(limit=RUNS_HORIZON)
-        if not runs_summary:
+            latest = supabase.get_latest_run() or {}
+            date_from = _iso_days_before(
+                latest.get("run_timestamp", ""), TREND_DAYS - 1,
+            )
+            rows = supabase.get_theme_article_counts_by_run(date_from=date_from)
+        if not rows:
             return None, None
-        df_runs = pd.DataFrame(runs_summary).sort_values("run_timestamp")
-        matrix_data = []
-        for run in df_runs.to_dict("records"):
-            summaries = supabase.get_summaries_by_run(run["id"])
-            row = {"date": run["run_date"], "timestamp": run["run_timestamp"],
-                   "total": run["total_articles"]}
-            for theme in THEME_ORDER:
-                row[theme] = summaries.get(theme, {}).get("article_count", 0)
-            matrix_data.append(row)
-        return pd.DataFrame(matrix_data), df_runs
+        df_rows = pd.DataFrame(rows)
+        df_rows["_ts"] = pd.to_datetime(df_rows["run_timestamp"], errors="coerce", utc=True)
+        df_rows = df_rows.dropna(subset=["_ts"])
+        if df_rows.empty:
+            return None, None
+        cutoff = df_rows["_ts"].max() - pd.Timedelta(days=TREND_DAYS - 1)
+        df_rows = df_rows[df_rows["_ts"] >= cutoff]
+        if df_rows.empty:
+            return None, None
+
+        counts = df_rows.pivot_table(
+            index="run_id", columns="theme_name", values="count",
+            aggfunc="sum", fill_value=0,
+        )
+        for theme in THEME_ORDER:
+            if theme not in counts.columns:
+                counts[theme] = 0
+        counts = counts[THEME_ORDER]
+        meta = df_rows.groupby("run_id").agg(
+            run_timestamp=("run_timestamp", "first"),
+            run_date=("run_date", "first"),
+        )
+        df_themes = counts.join(meta).reset_index()
+        df_themes["total"] = df_themes[THEME_ORDER].sum(axis=1)
+        df_themes["date"] = df_themes["run_date"].fillna(
+            df_themes["run_timestamp"].astype(str).str[:10]
+        )
+        df_themes = df_themes.sort_values("run_timestamp").reset_index(drop=True)
+        df_themes["timestamp"] = df_themes["run_timestamp"]
+        df_runs = df_themes[["run_id", "run_timestamp", "run_date", "total"]].rename(
+            columns={"run_id": "id", "total": "total_articles"}
+        )
+        return df_themes, df_runs
+
     history = load_full_history()
     if not history:
         return None, None
+    entries = sorted(history.items())
+    parsed = pd.to_datetime([ts for ts, _ in entries], errors="coerce", utc=True)
+    if parsed.isna().all():
+        return None, None
+    cutoff = parsed.max() - pd.Timedelta(days=TREND_DAYS - 1)
     matrix_data = []
-    for ts, entry in sorted(history.items()):
+    for (ts, entry), parsed_ts in zip(entries, parsed):
+        if pd.isna(parsed_ts) or parsed_ts < cutoff:
+            continue
         row = {"date": entry.get("date", ts[:10]), "timestamp": ts,
                "total": len(entry.get("full_articles", []))}
         themed = entry.get("themed_articles", {})
         for theme in THEME_ORDER:
             row[theme] = len(themed.get(theme, []))
         matrix_data.append(row)
+    if not matrix_data:
+        return None, None
     return pd.DataFrame(matrix_data), None
 
 
-def _render_momentum(df_themes):
+def _render_momentum(df_all, df_trend):
     st.subheader("📊 Theme Momentum (weekly)")
-    st.caption(
-        "Average share of each run's articles per theme, grouped into calendar "
-        "weeks (Mon–Sun) — normalising away source-volume noise and smoothing "
-        "day-to-day jitter. Raw per-run values are in the expander."
+    excluded = len(df_all) - len(df_trend)
+    median_articles = int(df_trend["total"].median()) if len(df_trend) else 0
+    excluded_note = (
+        f"; {excluded} micro-runs under {MIN_RUN_ARTICLES} articles excluded"
+        if excluded else ""
     )
-    share = theme_share_matrix(df_themes, THEME_ORDER)
+    st.caption(
+        f"Last **{TREND_DAYS} days**: {len(df_all)} runs, {len(df_trend)} used "
+        f"(median {median_articles} articles/run{excluded_note}). Shares are "
+        "averaged per day first, then per calendar week (Mon–Sun), so ingestion "
+        "cadence can't masquerade as a trend."
+    )
+    share = theme_share_matrix(df_trend, THEME_ORDER)
     weekly = weekly_share_matrix(share, THEME_ORDER)
+    if weekly.empty:
+        st.info("Not enough runs in the window to chart momentum yet.")
+        return
+
+    # Composition: 100% stacked area — who owns the week's coverage.
     melted = weekly.melt(id_vars=["week"], value_vars=THEME_ORDER,
                          var_name="Theme", value_name="Share")
-    fig = px.bar(melted, x="week", y="Share", color="Theme", barmode="group",
-                 color_discrete_map=THEME_COLORS)
+    fig = px.area(melted, x="week", y="Share", color="Theme",
+                  color_discrete_map=THEME_COLORS,
+                  category_orders={"Theme": THEME_ORDER})
     layout = get_plotly_theme_layout()
     layout.update({
-        "xaxis_title": "Week (Monday start)", "yaxis_title": "Avg share of run articles (%)",
+        "xaxis_title": "Week (Monday start)",
+        "yaxis_title": "Share of run articles (%)",
         "legend": dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         "margin": dict(l=0, r=0, t=30, b=0),
+        "height": 380,
     })
     fig.update_layout(**layout)
     st.plotly_chart(fig, width="stretch")
+    st.caption("The stack sums to 100% each week — the landscape's composition.")
 
-    with st.expander("Raw per-run values (share % and article counts)", expanded=False):
+    # Trajectories: one small multiple per theme, 4-week rolling mean ± 1 sd.
+    sd = weekly_share_sd(share, THEME_ORDER)
+    fig2 = make_subplots(rows=4, cols=2, subplot_titles=THEME_ORDER,
+                         vertical_spacing=0.10, horizontal_spacing=0.07)
+    for idx, theme in enumerate(THEME_ORDER):
+        row, col = idx // 2 + 1, idx % 2 + 1
+        raw = weekly[theme].astype(float)
+        roll = raw.rolling(4, min_periods=1).mean()
+        band = sd[theme].astype(float).rolling(4, min_periods=1).mean().fillna(0.0)
+        upper, lower = roll + band, (roll - band).clip(lower=0.0)
+        color = THEME_COLORS.get(theme, "#1f77b4")
+        fig2.add_trace(go.Scatter(
+            x=weekly["week"], y=upper, mode="lines",
+            line=dict(width=0), hoverinfo="skip", showlegend=False,
+        ), row, col)
+        fig2.add_trace(go.Scatter(
+            x=weekly["week"], y=lower, mode="lines",
+            line=dict(width=0), fill="tonexty", fillcolor=_rgba(color, 0.18),
+            hoverinfo="skip", showlegend=False,
+        ), row, col)
+        fig2.add_trace(go.Scatter(
+            x=weekly["week"], y=raw, mode="markers",
+            marker=dict(size=4, color=color, opacity=0.5),
+            hoverinfo="skip", showlegend=False,
+        ), row, col)
+        fig2.add_trace(go.Scatter(
+            x=weekly["week"], y=roll, mode="lines", name=theme,
+            line=dict(color=color, width=2), showlegend=False,
+            hovertemplate=f"{theme}<br>%{{x}} · 4-wk trend %{{y:.1f}}%<extra></extra>",
+        ), row, col)
+    layout2 = get_plotly_theme_layout()
+    layout2.update({"height": 760, "margin": dict(l=10, r=10, t=40, b=10)})
+    fig2.update_layout(**layout2)
+    fig2.update_xaxes(showticklabels=True, nticks=4)
+    st.plotly_chart(fig2, width="stretch")
+    st.caption("Dots are weekly means; the line is a 4-week rolling mean; the band is ±1 sd.")
+
+    with st.expander("Raw values (daily shares and article counts)", expanded=False):
         tab_share, tab_counts = st.tabs(["Share %", "Article counts"])
         with tab_share:
             st.dataframe(share.set_index("date").round(1), width="stretch")
         with tab_counts:
-            st.dataframe(df_themes.set_index("date")[THEME_ORDER], width="stretch")
+            st.dataframe(
+                df_trend.set_index("date")[THEME_ORDER + ["total"]],
+                width="stretch",
+            )
 
 
-def _render_baseline_emerging(supabase, using_supabase):
+def _render_baseline_emerging(supabase, using_supabase, latest_run_ts):
     st.divider()
     st.subheader("🚀 Baseline vs Emerging Topics")
     st.caption(
-        f"Specialist keywords (weight ≥3) tracked across runs: **emerging** = the "
-        f"last {RECENT_WINDOW} runs average ≥1.5× their prior {BASELINE_WINDOW}-run "
-        f"baseline; **baseline** = stable background topics; **fading** = losing "
-        f"attention (<½ their baseline)."
+        f"Specialist keywords (weight ≥3) over a **{RECENT_DAYS}-day recent "
+        f"window** vs the prior **{BASELINE_DAYS}-day** baseline (anchored on "
+        "the newest run; per-day rates, not per-run, so cadence doesn't skew "
+        "it): **emerging** = recent ≥1.5× baseline; **baseline** = stable "
+        "background topics; **fading** = losing attention (<½ their baseline)."
     )
     if not using_supabase:
         st.info("Keyword velocity requires Supabase cloud persistence.")
         return
     kws = specialist_keywords(THEMES)
+    since_ts = _iso_days_before(latest_run_ts, RECENT_DAYS + BASELINE_DAYS)
     with st.spinner("Computing keyword velocity..."):
-        velocity = supabase.get_keyword_velocity(kws, limit=RECENT_WINDOW + BASELINE_WINDOW)
-    signals = classify_keywords(velocity or [], recent_n=RECENT_WINDOW, baseline_n=BASELINE_WINDOW)
-    if not signals["n_recent_runs"]:
+        velocity = supabase.get_keyword_velocity(
+            kws, limit=1000, since_ts=since_ts,
+        )
+    signals = classify_keywords_by_time(
+        velocity or [], recent_days=RECENT_DAYS, baseline_days=BASELINE_DAYS,
+    )
+    if not signals["n_recent_days"]:
         st.info("Not enough runs accumulated yet for velocity signals.")
         return
+    st.caption(
+        f"Window: **{signals['n_recent_days']}** recent days "
+        f"({signals['n_recent_runs']} runs) vs **{signals['n_baseline_days']}** "
+        f"baseline days ({signals['n_baseline_runs']} runs)."
+    )
 
     c_e, c_b, c_f = st.columns(3)
     with c_e:
         st.markdown("**🚀 Emerging** (accelerating)")
         if signals["emerging"]:
             for kw, recent, base, ratio in signals["emerging"][:8]:
-                st.markdown(f"- **{kw}** — {recent}/run vs {base} baseline (**{ratio}×**)")
+                st.markdown(f"- **{kw}** — {recent}/day vs {base} baseline (**{ratio}×**)")
         else:
             st.caption("Nothing accelerating right now.")
     with c_b:
         st.markdown("**🧱 Baseline** (stable background)")
         if signals["baseline"]:
             for kw, recent, base in signals["baseline"][:8]:
-                st.markdown(f"- {kw} — {base}/run")
+                st.markdown(f"- {kw} — {base}/day")
         else:
             st.caption("No stable high-frequency terms yet.")
     with c_f:
         st.markdown("**📉 Fading** (losing attention)")
         if signals["fading"]:
             for kw, recent, base in signals["fading"][:5]:
-                st.markdown(f"- {kw} — {recent}/run, was {base}")
+                st.markdown(f"- {kw} — {recent}/day, was {base}")
         else:
             st.caption("Nothing fading significantly.")
 
@@ -307,14 +435,26 @@ def main() -> None:
     supabase = get_supabase_manager()
     using_supabase = supabase.is_available()
 
-    df_themes, df_runs = _load_theme_matrix(supabase, using_supabase)
-    if df_themes is None:
+    df_all, df_runs = _load_theme_matrix(supabase, using_supabase)
+    if df_all is None:
         st.info("No historical runs found. Run the intelligence pipeline to accumulate data.")
         return
 
     latest_run_ts = ""
     if df_runs is not None and not df_runs.empty:
-        latest_run_ts = str(df_runs.iloc[-1].get("run_timestamp", ""))
+        latest_run_ts = str(
+            df_runs.sort_values("run_timestamp").iloc[-1].get("run_timestamp", "")
+        )
+    elif not df_all.empty:
+        latest_run_ts = str(
+            df_all.sort_values("timestamp").iloc[-1].get("timestamp", "")
+        )
+
+    # Micro-runs (e.g. 2 articles) read as 100% one theme; exclude them from
+    # trend math, but never blank the page if a window has only micro-runs.
+    df_trend = df_all[df_all["total"] >= MIN_RUN_ARTICLES].copy()
+    if df_trend.empty:
+        df_trend = df_all.copy()
 
     # Sage's cross-theme landscape briefing leads the page: it is the
     # human-readable narrative that frames the rest of the analytics.
@@ -322,9 +462,9 @@ def main() -> None:
     st.divider()
     _render_monthly_arcs(supabase, using_supabase)
     st.divider()
-    _render_momentum(df_themes)
-    _render_baseline_emerging(supabase, using_supabase)
-    _render_drilldown(supabase, using_supabase, df_themes, df_runs)
+    _render_momentum(df_all, df_trend)
+    _render_baseline_emerging(supabase, using_supabase, latest_run_ts)
+    _render_drilldown(supabase, using_supabase, df_trend, df_runs)
 
 
 if __name__ == "__main__":

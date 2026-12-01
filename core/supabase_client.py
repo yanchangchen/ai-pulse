@@ -859,10 +859,22 @@ class SupabaseManager:
             logger.error(f"Failed to get total run count: {e}")
             return 0
 
-    def get_theme_article_counts_by_run(self) -> Optional[List[Dict]]:
+    def get_theme_article_counts_by_run(
+        self,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+    ) -> Optional[List[Dict]]:
         """
         Return article counts grouped by run and theme.
-        Used by Trend Analytics for the heatmap and momentum charts.
+        Used by Trend Analytics for the momentum charts.
+
+        Summaries are fetched in chunks of 50 runs: a single unbounded
+        ``theme_summaries`` select is silently capped at PostgREST's 1000-row
+        limit (~125 runs), which would truncate a months-long archive.
+
+        Args:
+            date_from: Optional ISO lower bound on run_timestamp.
+            date_to: Optional ISO upper bound on run_timestamp.
 
         Returns:
             List of dicts: [{run_id, run_timestamp, run_date, theme_name, count}, ...]
@@ -871,37 +883,38 @@ class SupabaseManager:
             return None
 
         try:
-            # Get all runs
-            runs_resp = self.client.table("trend_runs")\
-                .select("id, run_timestamp, run_date")\
-                .order("run_timestamp", desc=False)\
-                .execute()
+            runs_q = self.client.table("trend_runs")\
+                .select("id, run_timestamp, run_date")
+            if date_from:
+                runs_q = runs_q.gte("run_timestamp", date_from)
+            if date_to:
+                runs_q = runs_q.lte("run_timestamp", date_to)
+            runs_resp = runs_q.order("run_timestamp", desc=False).execute()
 
             if not runs_resp.data:
                 return []
 
-            # Get all theme summaries (which contain article_count)
-            summaries_resp = self.client.table("theme_summaries")\
-                .select("run_id, theme_name, article_count")\
-                .execute()
-
-            if not summaries_resp.data:
-                return []
-
-            # Build a lookup: run_id -> run metadata
             run_lookup = {r["id"]: r for r in runs_resp.data}
+            run_ids = list(run_lookup.keys())
 
             results = []
-            for s in summaries_resp.data:
-                run = run_lookup.get(s["run_id"])
-                if run:
-                    results.append({
-                        "run_id": s["run_id"],
-                        "run_timestamp": run["run_timestamp"],
-                        "run_date": run["run_date"],
-                        "theme_name": s["theme_name"],
-                        "count": s["article_count"]
-                    })
+            chunk_size = 50
+            for i in range(0, len(run_ids), chunk_size):
+                chunk = run_ids[i:i + chunk_size]
+                summaries_resp = self.client.table("theme_summaries")\
+                    .select("run_id, theme_name, article_count")\
+                    .in_("run_id", chunk)\
+                    .execute()
+                for s in summaries_resp.data or []:
+                    run = run_lookup.get(s.get("run_id"))
+                    if run:
+                        results.append({
+                            "run_id": s["run_id"],
+                            "run_timestamp": run["run_timestamp"],
+                            "run_date": run["run_date"],
+                            "theme_name": s["theme_name"],
+                            "count": s["article_count"]
+                        })
 
             return results
         except Exception as e:
@@ -1473,13 +1486,21 @@ class SupabaseManager:
         )
         return False
 
-    def get_keyword_velocity(self, keywords: List[str], limit: int = 30) -> Optional[List[Dict]]:
+    def get_keyword_velocity(
+        self,
+        keywords: List[str],
+        limit: int = 30,
+        since_ts: Optional[str] = None,
+    ) -> Optional[List[Dict]]:
         """
         Count keyword mentions per run across article titles and summaries.
 
         Args:
             keywords: List of keywords to track.
             limit: Max number of runs to scan (most recent first).
+            since_ts: Optional ISO lower bound on run_timestamp; Trend
+                Analytics uses it to pull a time window rather than a raw
+                run count.
 
         Returns:
             List of dicts: [{run_timestamp, run_date, keyword, count}, ...]
@@ -1488,9 +1509,12 @@ class SupabaseManager:
             return None
 
         try:
-            # Get recent runs
-            runs_resp = self.client.table("trend_runs")\
-                .select("id, run_timestamp, run_date")\
+            # Get recent runs (optionally bounded by date)
+            runs_q = self.client.table("trend_runs")\
+                .select("id, run_timestamp, run_date")
+            if since_ts:
+                runs_q = runs_q.gte("run_timestamp", since_ts)
+            runs_resp = runs_q\
                 .order("run_timestamp", desc=True)\
                 .limit(limit)\
                 .execute()
@@ -1501,22 +1525,28 @@ class SupabaseManager:
             run_ids = [r["id"] for r in runs_resp.data]
             run_lookup = {r["id"]: r for r in runs_resp.data}
 
-            results = []
-
-            # Process each run
-            for run_id in run_ids:
-                articles_resp = self.client.table("articles")\
-                    .select("title, summary")\
-                    .eq("run_id", run_id)\
+            # Fetch article text for all runs in chunks (was one query per
+            # run — hundreds of round-trips over a multi-week window).
+            articles_by_run: Dict[str, List[Dict]] = {}
+            chunk_size = 50
+            for i in range(0, len(run_ids), chunk_size):
+                chunk = run_ids[i:i + chunk_size]
+                art_resp = self.client.table("articles")\
+                    .select("run_id, title, summary")\
+                    .in_("run_id", chunk)\
                     .execute()
+                for a in art_resp.data or []:
+                    articles_by_run.setdefault(a.get("run_id"), []).append(a)
 
-                if not articles_resp.data:
+            results = []
+            for run_id in run_ids:
+                articles = articles_by_run.get(run_id)
+                if not articles:
                     continue
-
-                # Combine all text for this run
-                full_text = ""
-                for a in articles_resp.data:
-                    full_text += f" {a.get('title', '')} {a.get('summary', '')}"
+                full_text = " ".join(
+                    f" {a.get('title', '')} {a.get('summary', '')}"
+                    for a in articles
+                )
                 full_text = full_text.lower()
 
                 run_meta = run_lookup[run_id]
