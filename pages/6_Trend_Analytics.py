@@ -193,7 +193,6 @@ def _render_monthly_arcs(supabase, using_supabase):
 
 
 def _render_landscape_briefing(supabase, using_supabase, latest_run_ts):
-    st.divider()
     st.subheader("🔮 Sage Landscape Briefing")
     st.caption(
         "Sage reads the archive across **all themes** — recent daily briefs, "
@@ -317,8 +316,11 @@ def main() -> None:
     if df_runs is not None and not df_runs.empty:
         latest_run_ts = str(df_runs.iloc[-1].get("run_timestamp", ""))
 
-    _render_monthly_arcs(supabase, using_supabase)
+    # Sage's cross-theme landscape briefing leads the page: it is the
+    # human-readable narrative that frames the rest of the analytics.
     _render_landscape_briefing(supabase, using_supabase, latest_run_ts)
+    st.divider()
+    _render_monthly_arcs(supabase, using_supabase)
     st.divider()
     _render_momentum(df_themes)
     _render_baseline_emerging(supabase, using_supabase)
