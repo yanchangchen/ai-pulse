@@ -72,8 +72,19 @@ tier3_block_count, tier3_months}`.
 ## 3. Fast path (default)
 
 ```
-question → build_wiki_context() → chat_with_sage() → one SAGE_CHAT call
+question → condense_question() → build_wiki_context() → chat_with_sage() → one SAGE_CHAT call
 ```
+
+**Phase 9.2 — follow-up condensation:** before assembly the UI runs
+`condense_question(messages)`. When a completed prior exchange exists and
+the latest message is short (< `sage_condense_trigger_chars`) with
+fragment/anaphora markers ("what about Gemini?", "and in October?"), one
+cheap `SAGE_CONDENSE` call (temp 0.1, 150 tokens) rewrites it into a
+standalone question. **Only retrieval sees the rewrite** (wiki assembly +
+deep-mode Scout via the `question=` override); the conversation fold and
+the faithfulness judge keep the original message. Any failure, overlong
+output, or `sage_condense_enabled=False` → the raw question (never fatal).
+The UI captions the rewrite ("🔎 Interpreted as: …").
 
 `chat_with_sage(messages, wiki_context)` folds `SAGE_SYSTEM_PROMPT` +
 context + conversation into one prompt (providers take a single prompt — no
@@ -82,6 +93,19 @@ fallbacks, **no deterministic fallback** — a rule-based stand-in for Sage's
 persona would fabricate analysis), and returns
 `{"response": str, "provenance": dict|None}`. Total failure surfaces as a
 friendly notice string (dedicated 429 notice when every model quota-failed).
+
+**Phase 9.1 — bounded conversation memory:** the conversation is folded by
+`fold_conversation()` (shared with the deep pipeline). Under
+`sage_history_char_budget` (16k chars) it is the legacy verbatim fold,
+byte-identical. Over budget, the last `sage_history_verbatim_msgs` (6)
+messages stay verbatim and older turns render as an extractive
+"EARLIER CONVERSATION (condensed memory — NOT evidence)" digest bounded by
+the budget remainder (oldest entries dropped first; deterministic, no extra
+LLM call). Notice messages (`kind: "notice"`) never enter the prompt. The
+persona declares prior replies conversation memory, never evidence — every
+claim must be re-grounded in the current context (this also stops recycled
+stale citations from tripping the faithfulness judge). Kill switch:
+`sage_history_budget_enabled`.
 
 The UI then: renders the reply, captions engine provenance + grounding
 stats, shows the evidence popover (`articles` payload, also persisted on the
@@ -126,7 +150,10 @@ Three agents, one question, **one Langfuse trace**:
 
 Implementation: `core/sage_pipeline.py::chat_with_sage_deep(messages,
 wiki_context, supabase=..., theme_filter=..., date_from=..., date_to=...,
-source_filter=...)`.
+source_filter=..., question=...)`. The optional `question` override (Phase
+9.2) feeds the Scout the condensed standalone follow-up; the Analyst's
+conversation fold keeps the original messages and uses the same bounded
+`fold_conversation()` as the fast path (Phase 9.1).
 
 | Stage | Task type | Temp / max tokens | On failure |
 |---|---|---|---|
@@ -261,10 +288,17 @@ theme_filter, period_label)`, `delete_conversation`,
 
 - Assistant messages may carry an `articles` key (evidence popover payload)
   — it rides through persistence untouched.
+- Assistant messages may carry `kind: "notice"` (Phase 9.1/9.4) — an
+  engine-failure notice, marked via `is_notice_response()`. Notices are
+  excluded from prompt folding and from rating/evidence widgets; the retry
+  affordance is still pending (Phase 9.4).
 - `period_label` is the opaque preset label string (emoji included); stored
-  and restored verbatim, never parsed.
+  and restored verbatim, never parsed. (Known gap: a stale "Current Month
+  (…)" label silently restores as Last-30-Days in a later month — Phase 9.3.)
 - Auto-title: first user message, 50 chars. Auto-save after each reply when
   a saved thread is active.
+- Long threads are bounded at prompt time by `fold_conversation()` (§3),
+  not at storage time — full history stays persisted and exportable.
 
 ---
 
@@ -286,6 +320,11 @@ theme_filter, period_label)`, `delete_conversation`,
 | `sage_strict_grounding` | False | guard-managed: strict mandate + temp cap 0.2 |
 | `sage_exemplars_enabled` | True | few-shot block from graded replies |
 | `sage_exemplar_max_chars` | 2500 | exemplar block budget |
+| `sage_history_budget_enabled` | True | 9.1 kill switch (False = legacy unbounded verbatim fold) |
+| `sage_history_char_budget` | 16000 | history content chars before older turns condense |
+| `sage_history_verbatim_msgs` | 6 | trailing messages kept verbatim when condensing |
+| `sage_condense_enabled` | True | 9.2 kill switch (False = raw question to retrieval) |
+| `sage_condense_trigger_chars` | 100 | max latest-message length for the follow-up rewrite trigger |
 
 All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 
@@ -319,6 +358,7 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 | Change | Touch | Tests to run |
 |---|---|---|
 | Persona / citation format | `SAGE_SYSTEM_PROMPT` (sage_agent.py) | `tests/test_sage_agent.py` |
+| Conversation fold / follow-up condensation | `fold_conversation` / `condense_question` (sage_agent.py) | `tests/test_sage_agent.py`, `tests/test_sage_pipeline.py` |
 | Context assembly / tiers / budget | `build_wiki_context` + helpers (sage_agent.py) | `test_sage_agent.py` |
 | Pipeline stages / prompts / degradation | `core/sage_pipeline.py` | `tests/test_sage_pipeline.py` |
 | Agent routing / models | gateway `_default_routing_config` + contracts enum | `tests/test_gateway_sage_tasks.py` |

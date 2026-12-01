@@ -166,7 +166,10 @@ def _render_pipeline_detail(pipe):
 
 def _render_sage(supabase):
     """The Sage chat interface: conversations, scope control, fast/deep modes."""
-    from core.sage_agent import SAGE_INTRO, build_wiki_context, chat_with_sage
+    from core.sage_agent import (
+        SAGE_INTRO, build_wiki_context, chat_with_sage,
+        condense_question, is_notice_response,
+    )
     from core.sage_pipeline import chat_with_sage_deep
     from core.evaluator import record_sage_faithfulness
     from core.sage_conversations import (
@@ -422,7 +425,7 @@ def _render_sage(supabase):
         avatar = "🔮" if msg["role"] == "assistant" else "👤"
         with st.chat_message(msg["role"], avatar=avatar):
             st.markdown(msg["content"])
-            if msg["role"] == "assistant":
+            if msg["role"] == "assistant" and msg.get("kind") != "notice":
                 _render_sage_article_evidence(msg.get("articles"))
                 _render_reply_rating(msg, _idx)
 
@@ -442,9 +445,13 @@ def _render_sage(supabase):
                 if deep_mode else "Sage is analyzing the archive..."
             )
             with st.spinner(spinner_text):
+                # Phase 9.2: short anaphoric follow-ups ("what about Gemini?")
+                # are rewritten into standalone questions for retrieval only;
+                # the conversation and the judge keep the original message.
+                retrieval_question = condense_question(st.session_state.sage_messages)
                 wiki_ctx = build_wiki_context(
                     supabase=supabase,
-                    question=user_input,
+                    question=retrieval_question,
                     theme_filter=active_theme_filter,
                     date_from=resolved_date_from,
                     date_to=resolved_date_to,
@@ -460,6 +467,7 @@ def _render_sage(supabase):
                         date_from=resolved_date_from,
                         date_to=resolved_date_to,
                         source_filter=active_source_filter,
+                        question=retrieval_question,
                     )
                 else:
                     sage_result = chat_with_sage(
@@ -469,6 +477,12 @@ def _render_sage(supabase):
                 sage_response = sage_result["response"]
 
             st.markdown(sage_response)
+
+            # Phase 9.2 transparency: show the resolved retrieval question
+            # when a follow-up was condensed (the reply still answers the
+            # original message in the conversation).
+            if retrieval_question != user_input:
+                st.caption(f"🔎 Interpreted as: {retrieval_question}")
 
             # Engine provenance caption (gateway fallback chain + latency)
             prov = sage_result.get("provenance") or {}
@@ -541,6 +555,10 @@ def _render_sage(supabase):
         if reply_articles:
             assistant_msg["articles"] = reply_articles
         assistant_msg["answer_mode"] = "deep" if deep_mode else "fast"
+        # Phase 9.1/9.4: engine-failure notices are marked so they never
+        # re-enter prompts as Sage turns (fold_conversation excludes them).
+        if is_notice_response(sage_response):
+            assistant_msg["kind"] = "notice"
         st.session_state.sage_messages.append(assistant_msg)
 
         # Auto-update saved conversation thread if one is active

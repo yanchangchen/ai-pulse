@@ -80,6 +80,11 @@ Grounding rules:
   characterisations.
 - When the user asks "when did you first see" something, scan the context \
   chronologically and cite the earliest run date where it appears.
+- The conversation may include condensed earlier turns.  Prior replies are \
+  conversation memory, NOT evidence: re-ground every factual claim in the \
+  current WIKI CONTEXT / ARTICLE EVIDENCE.  If something said earlier is not \
+  supported by the current context, say the current context does not cover \
+  it rather than repeating it.
 - Refer to yourself as "I" and to the user as "you".
 """
 
@@ -1092,6 +1097,185 @@ def _short_failure(reason: str) -> str:
     return text
 
 
+# ---------------------------------------------------------------------------
+# Phase 9 — conversation memory & follow-up condensation
+# ---------------------------------------------------------------------------
+
+# Digest ceilings for condensed earlier turns (extractive, sentence-boundary).
+_DIGEST_USER_CHARS = 160
+_DIGEST_ASSISTANT_CHARS = 240
+_EARLIER_HEADER = "=== EARLIER CONVERSATION (condensed memory — NOT evidence) ==="
+_EARLIER_FOOTER = "=== END EARLIER CONVERSATION ==="
+
+
+def is_notice_response(text: Any) -> bool:
+    """True for engine-failure notice strings — never a real Sage reply.
+
+    The UI marks these ``kind: "notice"`` so they are excluded from prompt
+    folding (``fold_conversation``) and from rating/evidence widgets.
+    """
+    t = str(text or "").strip()
+    return t == _ENGINE_UNAVAILABLE_MSG or t.startswith("⚠️ *Sage Notice")
+
+
+def fold_conversation(
+    messages: List[Dict[str, str]], settings: Optional[Dict] = None,
+) -> str:
+    """Render the conversation for the prompt, bounded by the history budget
+    (Phase 9.1).
+
+    Under ``sage_history_char_budget`` total content chars — or with
+    ``sage_history_budget_enabled`` off — this is the legacy verbatim fold,
+    byte-identical.  Over budget, the last ``sage_history_verbatim_msgs``
+    messages stay verbatim and older turns render as a condensed digest
+    bounded by the budget remainder (oldest entries dropped first).  The
+    digest is extractive (``_condense_text``) — deterministic, no extra LLM
+    call.  Notice messages (``kind == "notice"``) never enter the prompt.
+
+    Returns the conversation block ending in ``"\\n\\nSage:"`` — shared by
+    the fast path and the deep pipeline's Analyst prompt.
+    """
+    if settings is None:
+        from config.settings import get_sage_settings
+        settings = get_sage_settings()
+    msgs = [
+        m for m in (messages or [])
+        if m.get("content") and m.get("kind") != "notice"
+    ]
+
+    def _label(m: Dict) -> str:
+        return "User" if m.get("role") == "user" else "Sage"
+
+    def _verbatim(ms: List[Dict]) -> str:
+        return "\n\n".join(f"{_label(m)}: {m['content']}" for m in ms)
+
+    budget = int(settings.get("sage_history_char_budget", 16_000))
+    total = sum(len(str(m["content"])) for m in msgs)
+    if not settings.get("sage_history_budget_enabled", True) or total <= budget:
+        return _verbatim(msgs) + "\n\nSage:"
+
+    keep = max(1, int(settings.get("sage_history_verbatim_msgs", 6)))
+    recent, older = msgs[-keep:], msgs[:-keep]
+    recent_text = _verbatim(recent)
+    digest_budget = max(0, budget - sum(len(str(m["content"])) for m in recent))
+
+    entries: List[str] = []
+    for m in older:
+        limit = _DIGEST_USER_CHARS if m.get("role") == "user" else _DIGEST_ASSISTANT_CHARS
+        entries.append(f"{_label(m)} (earlier): {_condense_text(str(m['content']), limit)}")
+    used = sum(len(e) + 2 for e in entries)
+    while entries and used > digest_budget:
+        used -= len(entries.pop(0)) + 2
+    digest = ""
+    if entries:
+        digest = (
+            _EARLIER_HEADER + "\n" + "\n\n".join(entries) + "\n"
+            + _EARLIER_FOOTER + "\n\n"
+        )
+    return digest + recent_text + "\n\nSage:"
+
+
+# Conservative follow-up trigger: explicit fragment phrases, leading
+# conjunctions, or anaphoric pronouns in a SHORT latest message.  A missed
+# trigger just keeps the legacy raw-question behaviour — never a wrong rewrite.
+_FOLLOWUP_MARKERS = (
+    "what about", "how about", "tell me more", "more detail", "go on",
+    "expand on", "what else", "anything else", "the same", "why is that",
+    "and in", "and for", "and what", "and how", "and when", "and why",
+    "and who", "compare them", "compare that", "compare those",
+)
+_ANAPHORA_RE = re.compile(r"\b(it|its|they|them|their|that|those|these|this|he|she)\b")
+_CONDENSE_SYSTEM = (
+    "You rewrite conversational follow-up questions into standalone questions "
+    "for an archive search engine. Resolve pronouns and ellipsis using the "
+    "conversation. Preserve any date/time expressions exactly as written; do "
+    "NOT add dates, entities, or constraints the conversation does not imply. "
+    "Output ONLY the rewritten question — one sentence, no commentary, no quotes."
+)
+
+
+def condense_question(
+    messages: List[Dict[str, str]], settings: Optional[Dict] = None,
+) -> str:
+    """Rewrite a short anaphoric follow-up into a standalone retrieval query
+    (Phase 9.2).
+
+    Trigger (all required): a completed prior exchange exists, the latest
+    user message is under ``sage_condense_trigger_chars``, and it carries
+    fragment/anaphora markers.  One cheap ``SAGE_CONDENSE`` call then resolves
+    it against the last few turns.  The ORIGINAL message stays in the
+    conversation fold and the faithfulness judge — only retrieval (wiki
+    assembly + deep-mode Scout) sees the rewrite.
+
+    Degrades to the original question on any failure, overlong output, or
+    with ``sage_condense_enabled`` off — never fatal, never blocks an answer.
+    """
+    if settings is None:
+        from config.settings import get_sage_settings
+        settings = get_sage_settings()
+    msgs = [
+        m for m in (messages or [])
+        if m.get("content") and m.get("kind") != "notice"
+    ]
+    question, q_idx = "", -1
+    for i in range(len(msgs) - 1, -1, -1):
+        if msgs[i].get("role") == "user":
+            question = str(msgs[i]["content"]).strip()
+            q_idx = i
+            break
+    if not question:
+        return ""
+    if not settings.get("sage_condense_enabled", True):
+        return question
+    prior = msgs[:q_idx]
+    has_exchange = (
+        any(m.get("role") == "user" for m in prior)
+        and any(m.get("role") == "assistant" for m in prior)
+    )
+    if not has_exchange:
+        return question
+    trigger = int(settings.get("sage_condense_trigger_chars", 100))
+    low = question.lower()
+    is_followup = len(question) < trigger and (
+        any(marker in low for marker in _FOLLOWUP_MARKERS)
+        or low.startswith(("and ", "but ", "so ", "also "))
+        or bool(_ANAPHORA_RE.search(low))
+    )
+    if not is_followup:
+        return question
+
+    turns = []
+    for m in prior[-4:]:
+        label = "User" if m.get("role") == "user" else "Sage"
+        turns.append(f"{label}: {_condense_text(str(m['content']), 300)}")
+    prompt = (
+        f"System: {_CONDENSE_SYSTEM}\n\n"
+        + "\n\n".join(turns)
+        + f"\n\nUser (LATEST): {question}\n\nRewritten standalone question:"
+    )
+    request = AITaskRequest(
+        task=TaskType.SAGE_CONDENSE,
+        input=prompt,
+        temperature=0.1,
+        max_tokens=150,
+        allow_deterministic_fallback=False,
+        metadata={"caller": "sage_agent", "stage": "condense"},
+    )
+    try:
+        result: AITaskResult = asyncio.run(get_gateway().execute(request))
+    except Exception as e:
+        logger.warning("Sage condense call failed, using raw question: %s", e)
+        return question
+    if not (result and result.is_success() and isinstance(result.result, str)):
+        return question
+    rewritten = result.result.strip().strip('"').strip()
+    rewritten = rewritten.splitlines()[0].strip() if rewritten else ""
+    if not rewritten or len(rewritten) > 300 or rewritten == question:
+        return question
+    logger.info("Sage follow-up condensed: %r -> %r", question[:80], rewritten[:80])
+    return rewritten
+
+
 def chat_with_sage(
     messages: List[Dict[str, str]],
     wiki_context,  # Union[str, Dict] — dict from build_wiki_context or legacy str
@@ -1142,13 +1326,9 @@ def chat_with_sage(
     # Build the full system prompt with wiki context injected
     system = f"{persona}\n\n{exemplar_block}{context_str}"
 
-    # Build conversational prompt from message history
-    prompt_parts: List[str] = []
-    for msg in messages:
-        role_label = "User" if msg["role"] == "user" else "Sage"
-        prompt_parts.append(f"{role_label}: {msg['content']}")
-
-    prompt = "\n\n".join(prompt_parts) + "\n\nSage:"
+    # Build conversational prompt from message history (Phase 9.1: bounded
+    # fold — recent turns verbatim, older turns condensed over the budget).
+    prompt = fold_conversation(messages, _sage_settings)
 
     # Providers take a single prompt (no separate system channel), so the
     # persona + wiki context are folded in ahead of the conversation —

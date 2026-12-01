@@ -42,6 +42,7 @@ from core.sage_agent import (
     _render_article_section,
     _short_failure,
     chat_with_sage,
+    fold_conversation,
 )
 
 logger = setup_logger(__name__)
@@ -96,11 +97,9 @@ def _parse_json_object(text: str) -> Optional[Dict]:
 
 
 def _conversation_block(messages: List[Dict[str, str]]) -> str:
-    parts = []
-    for msg in messages or []:
-        role = "User" if msg.get("role") == "user" else "Sage"
-        parts.append(f"{role}: {msg.get('content', '')}")
-    return "\n\n".join(parts) + "\n\nSage:"
+    # Phase 9.1: shared bounded fold — identical conversation memory rules
+    # in both answer modes (recent verbatim + condensed older turns).
+    return fold_conversation(messages)
 
 
 async def _exec_agent(
@@ -183,6 +182,7 @@ def chat_with_sage_deep(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     source_filter: Optional[str] = None,
+    question: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run the 3-agent deep-research pipeline; returns the fast-path contract
     (``response`` / ``provenance``) plus ``pipeline`` metadata and ``articles``
@@ -191,10 +191,15 @@ def chat_with_sage_deep(
     ``wiki_context`` is the dict from ``build_wiki_context`` (the tier-aware
     narrative is reused as-is; only the Tier-1 evidence section is rebuilt
     from the Scout's sub-queries).
+
+    ``question`` (Phase 9.2) overrides the raw latest user message for the
+    Scout — the UI passes the condensed standalone follow-up so sub-query
+    planning sees the resolved question.  The conversation fold keeps the
+    original messages.
     """
     from config.settings import get_sage_settings
     settings = get_sage_settings()
-    question = _last_user_question(messages)
+    question = question or _last_user_question(messages)
 
     if not settings.get("sage_deep_research_enabled", True):
         out = chat_with_sage(messages, wiki_context)

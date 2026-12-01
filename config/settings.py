@@ -591,6 +591,15 @@ _SAGE_DEFAULTS = {
     "sage_strict_grounding": False,        # guard-managed: strict cite-or-drop + temp cap
     "sage_exemplars_enabled": True,        # few-shot block from graded replies
     "sage_exemplar_max_chars": 2500,       # exemplar block budget
+    # Phase 9 conversation memory & interaction quality.
+    # 9.1: history over the char budget folds as recent-verbatim + a bounded
+    # condensed digest of older turns (kill switch False = legacy verbatim).
+    "sage_history_budget_enabled": True,
+    "sage_history_char_budget": 16_000,    # total history chars before condensing
+    "sage_history_verbatim_msgs": 6,       # trailing messages kept verbatim
+    # 9.2: follow-up questions rewritten into standalone retrieval queries.
+    "sage_condense_enabled": True,
+    "sage_condense_trigger_chars": 100,    # max latest-message length to trigger
 }
 
 

@@ -11,6 +11,9 @@ from core.sage_agent import (
     annotate_first_appearances,
     build_wiki_context,
     chat_with_sage,
+    condense_question,
+    fold_conversation,
+    is_notice_response,
     SAGE_SYSTEM_PROMPT,
     SAGE_INTRO,
 )
@@ -1277,3 +1280,197 @@ def test_exemplars_kill_switch():
         chat_with_sage([{"role": "user", "content": "q"}], "ctx")
     blk.assert_not_called()
     assert "SHOULD NOT APPEAR" not in gateway.execute.call_args.args[0].input
+
+
+# ---------------------------------------------------------------------------
+# Phase 9.1 — bounded conversation memory
+# ---------------------------------------------------------------------------
+
+def _long_thread(exchanges: int = 8, answer_chars: int = 2000):
+    """A conversation that exceeds the default 16k history budget."""
+    msgs = []
+    for i in range(exchanges):
+        msgs.append({"role": "user", "content": f"Question number {i} about topic {i}"})
+        # No early sentence boundary — _condense_text must cut mid-run.
+        msgs.append({"role": "assistant", "content": f"Answer {i} " + "x" * answer_chars})
+    msgs.append({"role": "user", "content": "And what about the latest one?"})
+    return msgs
+
+
+class TestFoldConversation:
+    def test_under_budget_is_byte_identical_legacy_fold(self):
+        msgs = [
+            {"role": "user", "content": "First question"},
+            {"role": "assistant", "content": "First answer"},
+            {"role": "user", "content": "Follow-up"},
+        ]
+        expected = (
+            "User: First question\n\nSage: First answer\n\n"
+            "User: Follow-up\n\nSage:"
+        )
+        assert fold_conversation(msgs) == expected
+
+    def test_empty_messages(self):
+        assert fold_conversation([]) == "\n\nSage:"
+
+    def test_over_budget_condenses_older_keeps_recent_verbatim(self):
+        msgs = _long_thread()
+        out = fold_conversation(msgs)
+        assert "=== EARLIER CONVERSATION (condensed memory — NOT evidence) ===" in out
+        assert out.endswith("\n\nSage:")
+        # Last 6 messages verbatim (3 most recent exchanges + final question).
+        for m in msgs[-6:]:
+            assert m["content"] in out
+        # Older answers condensed, not verbatim.
+        assert "x" * 2000 not in out.split("=== END EARLIER CONVERSATION ===")[0]
+        assert "Answer 0" in out  # digest keeps the condensed lead
+        # Digest precedes the recent verbatim block.
+        assert out.index("EARLIER CONVERSATION") < out.index(msgs[-1]["content"])
+
+    def test_digest_bounded_oldest_dropped_first(self):
+        msgs = _long_thread()
+        settings = {
+            "sage_history_budget_enabled": True,
+            "sage_history_char_budget": 3000,
+            "sage_history_verbatim_msgs": 2,
+        }
+        out = fold_conversation(msgs, settings)
+        digest = out.split("=== END EARLIER CONVERSATION ===")[0]
+        # Recent 2 verbatim ~2k chars → digest budget ~1k → oldest dropped.
+        assert "Question number 0" not in digest
+        assert len(digest) <= 3000
+        assert msgs[-1]["content"] in out
+
+    def test_notice_messages_excluded(self):
+        msgs = [
+            {"role": "user", "content": "q1"},
+            {"role": "assistant", "content": "⚠️ *Sage Notice: All engines failed.*", "kind": "notice"},
+            {"role": "user", "content": "q2"},
+        ]
+        out = fold_conversation(msgs)
+        assert "Sage Notice" not in out
+        assert "q1" in out and "q2" in out
+
+    def test_kill_switch_restores_legacy_verbatim(self):
+        msgs = _long_thread()
+        settings = {"sage_history_budget_enabled": False}
+        out = fold_conversation(msgs, settings)
+        assert "EARLIER CONVERSATION" not in out
+        assert "x" * 2000 in out  # full older answers kept
+
+    def test_chat_prompt_uses_bounded_fold(self):
+        gateway = _mock_gateway(_gateway_result(payload="ok"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            chat_with_sage(_long_thread(), "ctx")
+        prompt = gateway.execute.call_args.args[0].input
+        assert "EARLIER CONVERSATION" in prompt
+        assert "conversation memory, NOT evidence" in prompt
+
+    def test_persona_declares_prior_replies_not_evidence(self):
+        assert "conversation memory, NOT evidence" in SAGE_SYSTEM_PROMPT
+
+
+class TestIsNoticeResponse:
+    def test_notice_strings_detected(self):
+        assert is_notice_response("⚠️ *Sage Notice: All engines failed.* details")
+        assert is_notice_response(
+            "⚠️ *Sage Notice: All engines are quota-limited right now (HTTP 429).*"
+        )
+        from core.sage_agent import _ENGINE_UNAVAILABLE_MSG
+        assert is_notice_response(_ENGINE_UNAVAILABLE_MSG)
+
+    def test_real_replies_not_notices(self):
+        assert not is_notice_response("**Direct Answer** — something happened.")
+        assert not is_notice_response("")
+        assert not is_notice_response(None)
+
+
+# ---------------------------------------------------------------------------
+# Phase 9.2 — follow-up query condensation
+# ---------------------------------------------------------------------------
+
+class TestCondenseQuestion:
+    def _prior(self):
+        return [
+            {"role": "user", "content": "How did OpenAI's reasoning models evolve in September?"},
+            {"role": "assistant", "content": "OpenAI shipped o-series updates across September..."},
+        ]
+
+    def test_no_history_returns_original_without_call(self):
+        gateway = _mock_gateway(_gateway_result(payload="rewrite"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = condense_question([{"role": "user", "content": "What about Gemini?"}])
+        assert out == "What about Gemini?"
+        gateway.execute.assert_not_called()
+
+    def test_long_self_contained_question_not_rewritten(self):
+        msgs = self._prior() + [{
+            "role": "user",
+            "content": "What were the major robotics funding rounds announced between June and September 2026?",
+        }]
+        gateway = _mock_gateway(_gateway_result(payload="rewrite"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = condense_question(msgs)
+        assert out == msgs[-1]["content"]
+        gateway.execute.assert_not_called()
+
+    def test_short_non_followup_not_rewritten(self):
+        msgs = self._prior() + [{"role": "user", "content": "thanks!"}]
+        gateway = _mock_gateway(_gateway_result(payload="rewrite"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = condense_question(msgs)
+        assert out == "thanks!"
+        gateway.execute.assert_not_called()
+
+    def test_followup_rewritten_via_sage_condense(self):
+        msgs = self._prior() + [{"role": "user", "content": "What about Gemini?"}]
+        gateway = _mock_gateway(_gateway_result(
+            payload="How did Google's Gemini models evolve in September 2026?"
+        ))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = condense_question(msgs)
+        assert out == "How did Google's Gemini models evolve in September 2026?"
+        request = gateway.execute.call_args.args[0]
+        assert request.task is TaskType.SAGE_CONDENSE
+        assert request.allow_deterministic_fallback is False
+        assert request.temperature == 0.1
+        assert "What about Gemini?" in request.input
+        assert "reasoning models" in request.input  # prior turn in the prompt
+
+    def test_gateway_failure_returns_original(self):
+        msgs = self._prior() + [{"role": "user", "content": "What about Gemini?"}]
+        gateway = _mock_gateway(_gateway_result(status="failure", error="boom"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert condense_question(msgs) == "What about Gemini?"
+
+    def test_gateway_exception_returns_original(self):
+        msgs = self._prior() + [{"role": "user", "content": "What about Gemini?"}]
+        gateway = MagicMock()
+        gateway.execute = AsyncMock(side_effect=RuntimeError("down"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert condense_question(msgs) == "What about Gemini?"
+
+    def test_overlong_output_returns_original(self):
+        msgs = self._prior() + [{"role": "user", "content": "What about Gemini?"}]
+        gateway = _mock_gateway(_gateway_result(payload="y" * 400))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert condense_question(msgs) == "What about Gemini?"
+
+    def test_kill_switch_returns_original_without_call(self):
+        msgs = self._prior() + [{"role": "user", "content": "What about Gemini?"}]
+        gateway = _mock_gateway(_gateway_result(payload="rewrite"))
+        settings = {"sage_condense_enabled": False}
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert condense_question(msgs, settings) == "What about Gemini?"
+        gateway.execute.assert_not_called()
+
+    def test_notice_only_history_is_not_an_exchange(self):
+        msgs = [
+            {"role": "user", "content": "q1"},
+            {"role": "assistant", "content": "⚠️ *Sage Notice: failed*", "kind": "notice"},
+            {"role": "user", "content": "What about Gemini?"},
+        ]
+        gateway = _mock_gateway(_gateway_result(payload="rewrite"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert condense_question(msgs) == "What about Gemini?"
+        gateway.execute.assert_not_called()

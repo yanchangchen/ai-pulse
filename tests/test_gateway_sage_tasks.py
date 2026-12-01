@@ -1,15 +1,19 @@
-"""Routing/contract tests for the Phase 7 Sage agent task types.
+"""Routing/contract tests for the Sage agent task types.
 
 Mirrors tests/test_gateway_evaluate.py: the three deep-research agents
-(sage_scout, sage_factcheck, sage_analyst) must route like sage_chat
-(Qwen primary, Gemini safety net), pass prompts verbatim, carry no output
-schema, and never fall back to a deterministic stand-in.
+(sage_scout, sage_factcheck, sage_analyst) and the Phase 9.2 follow-up
+condenser (sage_condense) must route like sage_chat (Qwen primary, Gemini
+safety net), pass prompts verbatim, carry no output schema, and never fall
+back to a deterministic stand-in.
 """
 
 from core.ai_gateway.contracts import AITaskRequest, TaskType
 from core.ai_gateway.gateway import ModelGateway
 
-AGENT_TASKS = [TaskType.SAGE_SCOUT, TaskType.SAGE_FACTCHECK, TaskType.SAGE_ANALYST]
+AGENT_TASKS = [
+    TaskType.SAGE_SCOUT, TaskType.SAGE_FACTCHECK, TaskType.SAGE_ANALYST,
+    TaskType.SAGE_CONDENSE,
+]
 
 
 def test_agent_policies_mirror_sage_chat():

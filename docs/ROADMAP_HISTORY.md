@@ -530,6 +530,68 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 
 ---
 
+## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.2 landed)*
+
+Opened from a full assessment of the conversation module. Findings and the
+remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
+9.6 polish) live in [Future.md](../Future.md).
+
+- [x] **9.1 Bounded conversation memory (2026-12-02).**
+  - `core/sage_agent.py::fold_conversation(messages, settings)` — shared by
+    `chat_with_sage` and the pipeline's `_conversation_block`. Under
+    `sage_history_char_budget` (16k content chars) the fold is the legacy
+    verbatim join, byte-identical. Over budget: last
+    `sage_history_verbatim_msgs` (6) verbatim; older turns → extractive
+    digest (`_condense_text`, user 160 / assistant 240 chars) under
+    "EARLIER CONVERSATION (condensed memory — NOT evidence)" markers,
+    bounded by `budget − recent_chars`, oldest entries dropped first.
+    Deterministic by design — no extra LLM call, no new failure mode; an
+    LLM rolling summary is a later refinement only if evals show the digest
+    loses continuity.
+  - Persona rule added: prior replies are conversation memory, NOT
+    evidence — re-ground every claim in the current context. This also
+    removes the judge false-positive path where recycled stale citations
+    (contexts long gone from the prompt) were scored unsupported.
+  - Notice handling: `is_notice_response()` detects engine-failure strings;
+    the UI marks them `kind: "notice"` on the message dict, the fold
+    excludes them, and rating/evidence widgets skip them. (Retry button
+    remains in 9.4.)
+  - Kill switch `sage_history_budget_enabled` (False = legacy unbounded
+    verbatim). Storage is untouched — full history stays persisted and
+    exportable; the bound applies at prompt time only.
+- [x] **9.2 Follow-up query condensation (2026-12-02).**
+  - `TaskType.SAGE_CONDENSE` + scout-shaped routing (Qwen primary, Gemini
+    safety net, verbatim, no deterministic fallback); registered in all
+    three model task lists.
+  - `condense_question(messages)`: triggers only when a completed prior
+    exchange exists AND the latest user message is <
+    `sage_condense_trigger_chars` (100) AND carries fragment phrases
+    ("what about", "and in", …), leading conjunctions, or anaphoric
+    pronouns. One call (temp 0.1, 150 tokens) with the last 4 turns
+    condensed to 300 chars each; output validated (non-empty, ≤300 chars,
+    first line, quotes stripped). Any failure → the original question.
+  - Wiring: the UI passes the rewrite to `build_wiki_context(question=…)`
+    and `chat_with_sage_deep(question=…)` (new override consumed by the
+    Scout). The conversation fold and the faithfulness judge keep the
+    ORIGINAL message. "🔎 Interpreted as" caption when rewritten.
+  - Kill switch `sage_condense_enabled`.
+- **Gate (PASSED 2026-12-02):** gate8 current **1.000** (8/8) vs live
+  baseline 0.381 (n=16) and same-day pre-change control **0.975**.
+  Methodology note: the first post-change run scored 0.887 and tripped the
+  stale-snapshot leg (previous gate8 0.925 from 2026-11-28). A same-day
+  control (stash changes → gate8 → restore → gate8, the Phase 5 lesson)
+  isolated the drop as run variance — the controlled comparison passed.
+  When a gate fails against an old snapshot, run the same-day control
+  before touching the code.
+- Tests: `test_sage_agent.py` (+20: fold verbatim/condense/digest-bound/
+  notice-exclusion/kill-switch, notice detection, condense trigger matrix /
+  degradation / kill switch), `test_sage_pipeline.py` (+2: shared fold in
+  the Analyst prompt, question override reaches Scout not conversation),
+  `test_gateway_sage_tasks.py` (SAGE_CONDENSE added to the agent-task
+  matrix). 128 targeted tests pass.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

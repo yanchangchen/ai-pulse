@@ -271,3 +271,52 @@ def test_agent_tasks_and_no_deterministic_fallback():
     assert tasks == {TaskType.SAGE_SCOUT, TaskType.SAGE_ANALYST, TaskType.SAGE_FACTCHECK}
     for c in gw.execute.call_args_list:
         assert c.args[0].allow_deterministic_fallback is False
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 — conversation memory & question override
+# ---------------------------------------------------------------------------
+
+def test_long_history_condensed_in_analyst_prompt():
+    msgs = []
+    for i in range(8):
+        msgs.append({"role": "user", "content": f"Question {i}"})
+        msgs.append({"role": "assistant", "content": f"Answer {i} " + "x" * 2000})
+    msgs.append({"role": "user", "content": "How did X evolve?"})
+    gw = _gateway(_default_responses())
+    hybrid = MagicMock(return_value=[_hit("https://x/1")])
+    with patch("core.sage_pipeline.get_gateway", return_value=gw), \
+         patch("core.retrieval.hybrid_search", hybrid), \
+         patch("config.settings.get_sage_settings", return_value=_SETTINGS):
+        chat_with_sage_deep(msgs, _CTX, supabase=MagicMock())
+    analyst_inputs = [
+        c.args[0].input for c in gw.execute.call_args_list
+        if c.args[0].task is TaskType.SAGE_ANALYST
+    ]
+    assert analyst_inputs
+    # Same bounded fold as the fast path: older turns condensed in the
+    # digest (recent turns stay verbatim by design).
+    prompt = analyst_inputs[0]
+    assert "EARLIER CONVERSATION" in prompt
+    digest = prompt.split("=== END EARLIER CONVERSATION ===")[0]
+    assert "x" * 2000 not in digest
+
+
+def test_question_override_reaches_scout_not_conversation():
+    gw = _gateway(_default_responses())
+    hybrid = MagicMock(return_value=[_hit("https://x/1")])
+    with patch("core.sage_pipeline.get_gateway", return_value=gw), \
+         patch("core.retrieval.hybrid_search", hybrid), \
+         patch("config.settings.get_sage_settings", return_value=_SETTINGS):
+        chat_with_sage_deep(
+            _MESSAGES, _CTX, supabase=MagicMock(),
+            question="Standalone resolved question?",
+        )
+    scout_req = next(c.args[0] for c in gw.execute.call_args_list
+                     if c.args[0].task is TaskType.SAGE_SCOUT)
+    assert "Standalone resolved question?" in scout_req.input
+    analyst_req = next(c.args[0] for c in gw.execute.call_args_list
+                       if c.args[0].task is TaskType.SAGE_ANALYST)
+    # The conversation fold keeps the ORIGINAL user message.
+    assert "How did X evolve?" in analyst_req.input
+    assert "Standalone resolved question?" not in analyst_req.input

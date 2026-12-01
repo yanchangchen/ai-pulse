@@ -36,6 +36,10 @@ class TaskType(Enum):
     SAGE_SCOUT = "sage_scout"          # sub-query generation
     SAGE_FACTCHECK = "sage_factcheck"  # statement-level grounding check
     SAGE_ANALYST = "sage_analyst"      # draft + revision synthesis
+    # Phase 9.2: rewrite a conversational follow-up into a standalone
+    # retrieval question.  Same verbatim/no-deterministic-fallback contract
+    # as the other Sage tasks; failure degrades to the original question.
+    SAGE_CONDENSE = "sage_condense"
     # Dense vector embeddings (Phase 3, core/embedding.py).  The request
     # carries ``embed_inputs`` (a batch of texts) instead of a single
     # prompt; there is no prompt template, no output schema, and no
