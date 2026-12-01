@@ -579,12 +579,16 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
   - **Discovery:** the native `sage_conversations` table was never created
     in the cloud project — threads have been living in the `sync_metadata`
     fallback (`sage_conversations_store`) all along. Both migration files
-    are shipped (`supabase_migration_sage_conversations.sql` original +
+    were shipped (`supabase_migration_sage_conversations.sql` original +
     `supabase_migration_sage_conversation_scope.sql` additive nullable
-    `date_from`/`date_to`/`source_filter`); application in the SQL editor
-    is pending (MCP execute_sql is read-only). The scope fields ride in
-    the shared save payload, so they persist via sync_metadata today and
-    flow into the native table automatically once migrated.
+    `date_from`/`date_to`/`source_filter`) and **applied 2026-12-02**; the
+    2 existing threads were backfilled into the native table
+    (`scratch/backfill_sage_conversations.py`, idempotent, via the app's
+    PostgREST client — MCP execute_sql is read-only). The scope fields
+    ride in the shared save payload, so pre-migration installs still
+    persist them via the sync_metadata fallback. Vestigial-store caveat:
+    the old sync_metadata copy remains; deleting every native row would
+    resurrect it via the list fallback.
   - Persistence: `save_conversation` / `save_sage_conversation` accept
     `date_from`/`date_to` (resolved bounds, date_to exclusive) +
     `source_filter`; local mirror stores them; all three UI save call

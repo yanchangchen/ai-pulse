@@ -312,11 +312,12 @@ theme_filter, period_label)`, `delete_conversation`,
   a saved thread is active.
 - Long threads are bounded at prompt time by `fold_conversation()` (§3),
   not at storage time — full history stays persisted and exportable.
-- **Storage note:** the native `sage_conversations` table migration
-  (`supabase_migration_sage_conversations.sql` +
-  `supabase_migration_sage_conversation_scope.sql`) is pending application
-  in the Supabase SQL Editor; until then threads (scope fields included)
-  persist via the `sync_metadata` fallback, which carries the full payload.
+- **Storage:** the native `sage_conversations` table is live (both
+  migrations applied 2026-12-02; the 2 pre-existing threads backfilled
+  from `sync_metadata` via `scratch/backfill_sage_conversations.py`).
+  The `sync_metadata` fallback remains for pre-migration installs. Note:
+  the old `sage_conversations_store` sync_metadata copy is now vestigial —
+  if every native row were deleted, the list fallback would resurrect it.
 
 ---
 
