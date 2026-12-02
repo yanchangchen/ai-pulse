@@ -302,6 +302,32 @@ def test_long_history_condensed_in_analyst_prompt():
     assert "x" * 2000 not in digest
 
 
+def test_progress_callback_reports_stages():
+    labels = []
+    gw = _gateway(_default_responses())
+    hybrid = MagicMock(return_value=[_hit("https://x/1")])
+    with patch("core.sage_pipeline.get_gateway", return_value=gw), \
+         patch("core.retrieval.hybrid_search", hybrid), \
+         patch("config.settings.get_sage_settings", return_value=_SETTINGS):
+        chat_with_sage_deep(_MESSAGES, _CTX, supabase=MagicMock(), progress=labels.append)
+    assert any("Scout" in l for l in labels)
+    assert any("Retrieving evidence (1/2)" in l for l in labels)
+    assert any("Analyst drafting" in l for l in labels)
+    assert any("Fact-checking" in l for l in labels)
+
+
+def test_progress_callback_errors_never_fatal():
+    def _bad(label):
+        raise RuntimeError("ui gone")
+    gw = _gateway(_default_responses())
+    hybrid = MagicMock(return_value=[_hit("https://x/1")])
+    with patch("core.sage_pipeline.get_gateway", return_value=gw), \
+         patch("core.retrieval.hybrid_search", hybrid), \
+         patch("config.settings.get_sage_settings", return_value=_SETTINGS):
+        out = chat_with_sage_deep(_MESSAGES, _CTX, supabase=MagicMock(), progress=_bad)
+    assert out["response"] == "DRAFT ANSWER"
+
+
 def test_question_override_reaches_scout_not_conversation():
     gw = _gateway(_default_responses())
     hybrid = MagicMock(return_value=[_hit("https://x/1")])

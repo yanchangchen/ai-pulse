@@ -150,10 +150,12 @@ Three agents, one question, **one Langfuse trace**:
 
 Implementation: `core/sage_pipeline.py::chat_with_sage_deep(messages,
 wiki_context, supabase=..., theme_filter=..., date_from=..., date_to=...,
-source_filter=..., question=...)`. The optional `question` override (Phase
-9.2) feeds the Scout the condensed standalone follow-up; the Analyst's
-conversation fold keeps the original messages and uses the same bounded
-`fold_conversation()` as the fast path (Phase 9.1).
+source_filter=..., question=..., progress=...)`. The optional `question`
+override (Phase 9.2) feeds the Scout the condensed standalone follow-up;
+the Analyst's conversation fold keeps the original messages and uses the
+same bounded `fold_conversation()` as the fast path (Phase 9.1).
+`progress` (Phase 9.5) is a `callable(label)` invoked at each stage
+boundary — the UI renders it in `st.status`; callback errors are swallowed.
 
 | Stage | Task type | Temp / max tokens | On failure |
 |---|---|---|---|
@@ -308,8 +310,20 @@ theme_filter, period_label)`, `delete_conversation`,
   scope" caption, and `fold_conversation()` tags earlier turns
   `[scope then: …]` in the prompt so scopes are never blended. Unstamped
   legacy threads fold unchanged.
-- Auto-title: first user message, 50 chars. Auto-save after each reply when
-  a saved thread is active.
+- Auto-title: first user message, 50 chars; rename via the ✏️ popover in
+  the conversations bar (Phase 9.6).
+- **Auto-create on first turn (Phase 9.5):** the thread is saved BEFORE
+  generation — the user turn survives a refresh, and judge/feedback rows
+  carry a real `conversation_id` from the first reply. Auto-save after
+  each reply. Messages carry UUIDs (`id`) that key the rating/correction
+  widgets; a trailing engine-failure notice offers ↻ Retry (re-runs the
+  last question in place, no duplicate turn — Phase 9.4).
+- **Reply metadata persists (Phase 9.5):** `interpreted_question` (the
+  condensed retrieval query, "🔎 Interpreted as" caption) and `pipeline`
+  (deep-mode stage breakdown) ride on the assistant message and render in
+  the history loop — they no longer vanish on the post-reply rerun.
+- Export (Phase 9.6) carries the resolved window/source in the header and
+  per-reply mode/scope footnotes.
 - Long threads are bounded at prompt time by `fold_conversation()` (§3),
   not at storage time — full history stays persisted and exportable.
 - **Storage:** the native `sage_conversations` table is live (both

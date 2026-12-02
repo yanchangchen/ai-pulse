@@ -183,6 +183,7 @@ def chat_with_sage_deep(
     date_to: Optional[str] = None,
     source_filter: Optional[str] = None,
     question: Optional[str] = None,
+    progress=None,
 ) -> Dict[str, Any]:
     """Run the 3-agent deep-research pipeline; returns the fast-path contract
     (``response`` / ``provenance``) plus ``pipeline`` metadata and ``articles``
@@ -196,10 +197,22 @@ def chat_with_sage_deep(
     Scout — the UI passes the condensed standalone follow-up so sub-query
     planning sees the resolved question.  The conversation fold keeps the
     original messages.
+
+    ``progress`` (Phase 9.5) is an optional ``callable(label: str)`` invoked
+    at each stage boundary so the UI can show live pipeline progress
+    (``st.status``).  Callback errors are swallowed — progress reporting
+    must never break a reply.
     """
     from config.settings import get_sage_settings
     settings = get_sage_settings()
     question = question or _last_user_question(messages)
+
+    def _report(label: str) -> None:
+        if progress is not None:
+            try:
+                progress(label)
+            except Exception:
+                pass
 
     if not settings.get("sage_deep_research_enabled", True):
         out = chat_with_sage(messages, wiki_context)
@@ -224,6 +237,7 @@ def chat_with_sage_deep(
         "sage.correlation_id": correlation_id,
     }) as parent_span:
         # ---- Stage 1: Scout — sub-query generation ----
+        _report("🔭 Scout planning sub-queries…")
         scope_bits = []
         if ctx.get("date_range"):
             scope_bits.append(f"archive window: {ctx['date_range']}")
@@ -255,7 +269,8 @@ def chat_with_sage_deep(
         per_query: List[List[Dict]] = []
         if supabase is not None:
             from core.retrieval import hybrid_search
-            for sq in sub_queries:
+            for _qi, sq in enumerate(sub_queries, 1):
+                _report(f"📚 Retrieving evidence ({_qi}/{len(sub_queries)})…")
                 with pipeline_span("sage.retrieval", {"sage.sub_query": sq[:200]}):
                     t0 = time.perf_counter()
                     try:
@@ -284,6 +299,7 @@ def chat_with_sage_deep(
                 articles = rendered
 
         # ---- Stage 3: Analyst draft ----
+        _report("✍️ Analyst drafting…")
         # Phase 8: same improvement-loop prompt additions as the fast path
         # (exemplars + guard mandate), so both modes learn identically.
         persona = SAGE_SYSTEM_PROMPT
@@ -323,6 +339,7 @@ def chat_with_sage_deep(
                        "model": result.provenance.model})
 
         # ---- Stage 4: Fact-Checker ----
+        _report("🔍 Fact-checking claims…")
         fc_prompt = (
             f"System: {_FACTCHECK_SYSTEM}\n\nUser: --- CONTEXT ---\n{context_str}\n"
             f"--- END CONTEXT ---\n\n--- DRAFT ---\n{draft}\n--- END DRAFT ---"
@@ -351,6 +368,7 @@ def chat_with_sage_deep(
         # ---- Stage 5: bounded revision (drop-on-flag) ----
         final = draft
         if claims and max_revisions > 0:
+            _report("✏️ Revising flagged claims…")
             claims_text = "\n".join(
                 f"- {c['claim']} (reason: {c['reason']})" for c in claims
             )

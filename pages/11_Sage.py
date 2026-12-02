@@ -10,6 +10,7 @@ rollups.  See docs/SAGE.md for the full reference.
 """
 
 import streamlit as st
+import uuid
 from datetime import date, datetime, timedelta
 
 from core.shared_sidebar import render_sidebar_nav
@@ -69,13 +70,16 @@ def _render_reply_rating(msg, idx):
 
     manager = get_supabase_manager()
     rating = msg.get("feedback_rating")
+    # Phase 9.5: key widgets by message UUID — index keys collide across
+    # thread switches (legacy messages without ids fall back to the index).
+    mid = msg.get("id") or idx
 
     if not rating:
         c_up, c_down, _ = st.columns([1, 1, 6])
         clicked = None
-        if c_up.button("👍", key=f"sage_rate_up_{idx}", help="Good, grounded answer"):
+        if c_up.button("👍", key=f"sage_rate_up_{mid}", help="Good, grounded answer"):
             clicked = "up"
-        if c_down.button("👎", key=f"sage_rate_down_{idx}", help="Something was wrong — you can add a correction"):
+        if c_down.button("👎", key=f"sage_rate_down_{mid}", help="Something was wrong — you can add a correction"):
             clicked = "down"
         if clicked:
             # The question this reply answers = nearest preceding user msg.
@@ -116,10 +120,10 @@ def _render_reply_rating(msg, idx):
             text = st.text_area(
                 "What was wrong or missing?",
                 value=msg.get("feedback_correction", ""),
-                key=f"sage_corr_{idx}",
+                key=f"sage_corr_{mid}",
                 height=80,
             )
-            if st.button("Save correction", key=f"sage_corr_save_{idx}"):
+            if st.button("Save correction", key=f"sage_corr_save_{mid}"):
                 if manager.update_sage_reply_feedback_correction(msg["feedback_id"], text):
                     msg["feedback_correction"] = text
                     st.toast("Correction saved — it becomes a negative exemplar.", icon="✏️")
@@ -207,6 +211,13 @@ def _render_sage(supabase):
 
     today = date.today()
 
+    # Phase 9.6: apply a pending scope change (starter click) BEFORE any
+    # widget is instantiated this run — widget keys are immutable afterwards.
+    _pending_period = st.session_state.pop("sage_pending_period", None)
+    if _pending_period:
+        st.session_state.sage_period_preset = _pending_period
+        st.session_state["sage_period_select_input"] = _pending_period
+
     # Period presets (hoisted so conversation restore can validate against
     # the same option list the scope expander renders).
     period_options = [
@@ -232,7 +243,7 @@ def _render_sage(supabase):
     if active_id not in conv_options:
         active_id = "__active__"
 
-    col_conv_select, col_new, col_save, col_export, col_del = st.columns([4, 1.3, 1.4, 1.4, 1.1])
+    col_conv_select, col_new, col_save, col_export, col_del, col_rename = st.columns([3.6, 1.2, 1.3, 1.3, 1.0, 0.9])
 
     with col_conv_select:
         selected_conv_key = st.selectbox(
@@ -320,6 +331,9 @@ def _render_sage(supabase):
                 messages=st.session_state.sage_messages,
                 theme_filter=st.session_state.sage_selected_theme,
                 period_label=st.session_state.sage_period_preset,
+                date_from=st.session_state.get("sage_resolved_date_from"),
+                date_to=st.session_state.get("sage_resolved_date_to"),
+                source_filter=st.session_state.get("sage_resolved_source"),
             )
             st.download_button(
                 label="📥 Export",
@@ -341,6 +355,36 @@ def _render_sage(supabase):
             st.session_state.sage_conv_title = ""
             st.toast("Conversation deleted.", icon="🗑️")
             st.rerun()
+
+    with col_rename:
+        # Phase 9.6: rename the active thread (auto-titles are often unhelpful
+        # for research threads).
+        if st.session_state.sage_current_conv_id:
+            with st.popover("✏️", help="Rename this conversation"):
+                _new_title = st.text_input(
+                    "Title",
+                    value=st.session_state.sage_conv_title or "",
+                    key="sage_rename_input",
+                )
+                if st.button("Save title", key="sage_rename_save"):
+                    _clean = " ".join(_new_title.split())[:80]
+                    if _clean:
+                        _rn_theme = st.session_state.get("sage_selected_theme")
+                        save_conversation(
+                            messages=st.session_state.sage_messages,
+                            conv_id=st.session_state.sage_current_conv_id,
+                            title=_clean,
+                            theme_filter=None if _rn_theme == "All Themes" else _rn_theme,
+                            period_label=st.session_state.get("sage_period_preset"),
+                            date_from=st.session_state.get("sage_resolved_date_from"),
+                            date_to=st.session_state.get("sage_resolved_date_to"),
+                            source_filter=st.session_state.get("sage_resolved_source"),
+                        )
+                        st.session_state.sage_conv_title = _clean
+                        st.toast("Conversation renamed.", icon="✏️")
+                        st.rerun()
+        else:
+            st.button("✏️", key="sage_rename_disabled", disabled=True, help="Save the conversation first")
 
     # -------------------------------------------------------------------------
     # 2. Scope & Research Filters (Period, Theme, Source) + Deep-research mode
@@ -468,29 +512,42 @@ def _render_sage(supabase):
         unsafe_allow_html=True,
     )
 
-    # If empty conversation, show starter prompts
+    # If empty conversation, show clickable starter prompts (Phase 9.6)
     if not st.session_state.sage_messages:
         st.markdown(
-            """
-            <div style="background: rgba(255,255,255,0.02); border: 1px dashed #3c4043; border-radius: 8px; padding: 14px 18px; margin: 12px 0 16px 0;">
-                <span style="font-size: 13px; color: #8ab4f8; font-weight: 600;">💡 SUGGESTED QUESTIONS:</span>
-                <ul style="font-size: 13px; color: #bdc1c6; margin: 8px 0 0 16px; padding: 0;">
-                    <li><i>"What were the most important developments across September 2026?"</i></li>
-                    <li><i>"How did reasoning models and latent reasoning evolve recently?"</i></li>
-                    <li><i>"When did we first see autonomous coding agent benchmarks like Terminal-Bench?"</i></li>
-                    <li><i>"What are the major engineering tradeoffs reported in recent model deployments?"</i></li>
-                </ul>
-            </div>
-            """,
+            '<span style="font-size: 13px; color: #8ab4f8; font-weight: 600;">💡 SUGGESTED QUESTIONS — click to ask:</span>',
             unsafe_allow_html=True,
         )
+        _starters = [
+            "What were the most important developments across September 2026?",
+            "How did reasoning models and latent reasoning evolve recently?",
+            "When did we first see autonomous coding agent benchmarks like Terminal-Bench?",
+            "What are the major engineering tradeoffs reported in recent model deployments?",
+        ]
+        _start_cols = st.columns(2)
+        for _si, _sq in enumerate(_starters):
+            if _start_cols[_si % 2].button(_sq, key=f"sage_starter_{_si}", use_container_width=True):
+                st.session_state["sage_pending_question"] = _sq
+                # Starters are archive-wide research questions — widen the
+                # scope so historical ones ("September 2026") don't intersect
+                # the default Last-30-Days window down to nothing.  Widget
+                # keys cannot be set after instantiation (the expander already
+                # ran) — hand off to the next run's pre-widget hook.
+                st.session_state["sage_pending_period"] = "♾️ Full Archive (All Available Dates)"
+                st.rerun()
 
     # Render conversation history
+    _retry_clicked = False
+    _last_idx = len(st.session_state.sage_messages) - 1
     for _idx, msg in enumerate(st.session_state.sage_messages):
         avatar = "🔮" if msg["role"] == "assistant" else "👤"
         with st.chat_message(msg["role"], avatar=avatar):
             st.markdown(msg["content"])
             if msg["role"] == "assistant" and msg.get("kind") != "notice":
+                if msg.get("interpreted_question"):
+                    st.caption(f"🔎 Interpreted as: {msg['interpreted_question']}")
+                if msg.get("pipeline"):
+                    _render_pipeline_detail(msg["pipeline"])
                 _render_sage_article_evidence(msg.get("articles"))
                 _render_reply_rating(msg, _idx)
                 # Phase 9.3: flag replies grounded in a different scope than
@@ -498,25 +555,59 @@ def _render_sage(supabase):
                 _msg_scope = msg.get("scope")
                 if _msg_scope and _msg_scope != active_scope:
                     st.caption(f"🔭 Answered under a different scope: {_format_scope(_msg_scope)}")
+            elif msg.get("kind") == "notice" and _idx == _last_idx:
+                # Phase 9.4: retry the failed turn in place — no duplicate
+                # user message, the notice is replaced by the new reply.
+                if st.button("↻ Retry", key="sage_retry_last", help="Re-run the last question"):
+                    _retry_clicked = True
 
-    # Chat input
-    user_input = st.chat_input("Ask Sage anything about AI trends...")
+    # Chat input (a clicked starter question feeds the same path)
+    user_input = st.chat_input("Ask Sage anything about AI trends...") \
+        or st.session_state.pop("sage_pending_question", None)
+
+    _is_retry = False
+    if _retry_clicked and not user_input:
+        _msgs = st.session_state.sage_messages
+        if _msgs and _msgs[-1].get("kind") == "notice":
+            _msgs.pop()
+        user_input = next(
+            (m.get("content") for m in reversed(_msgs) if m.get("role") == "user"), None
+        )
+        _is_retry = bool(user_input)
 
     if user_input:
-        # Display user message immediately
-        with st.chat_message("user", avatar="👤"):
-            st.markdown(user_input)
-        st.session_state.sage_messages.append(
-            {"role": "user", "content": user_input, "scope": active_scope}
-        )
-
-        # Build context and get Sage's response
-        with st.chat_message("assistant", avatar="🔮"):
-            spinner_text = (
-                "Sage is researching (Scout → Analyst → Fact-Checker)..."
-                if deep_mode else "Sage is analyzing the archive..."
+        if not _is_retry:
+            # Display user message immediately
+            with st.chat_message("user", avatar="👤"):
+                st.markdown(user_input)
+            st.session_state.sage_messages.append(
+                {"role": "user", "content": user_input, "scope": active_scope,
+                 "id": str(uuid.uuid4())}
             )
-            with st.spinner(spinner_text):
+        # Phase 9.5: create/persist the thread BEFORE generation — the user
+        # turn survives a refresh, and judge/feedback rows get a real
+        # conversation_id from the very first reply.
+        if not st.session_state.sage_current_conv_id:
+            _first_id = save_conversation(
+                messages=st.session_state.sage_messages,
+                conv_id=None,
+                title=None,
+                theme_filter=active_theme_filter,
+                period_label=st.session_state.sage_period_preset,
+                date_from=resolved_date_from,
+                date_to=resolved_date_to,
+                source_filter=active_source_filter,
+            )
+            st.session_state.sage_current_conv_id = _first_id
+
+        # Build context and get Sage's response.  Phase 9.5: deep mode shows
+        # live stage progress via st.status; fast mode keeps the spinner.
+        with st.chat_message("assistant", avatar="🔮"):
+            _status = (
+                st.status("Sage is researching (Scout → Analyst → Fact-Checker)...", expanded=True)
+                if deep_mode else None
+            )
+            with (_status if _status is not None else st.spinner("Sage is analyzing the archive...")):
                 # Phase 9.2: short anaphoric follow-ups ("what about Gemini?")
                 # are rewritten into standalone questions for retrieval only;
                 # the conversation and the judge keep the original message.
@@ -531,6 +622,9 @@ def _render_sage(supabase):
                 )
 
                 if deep_mode:
+                    def _progress(label):
+                        _status.update(label=label)
+
                     sage_result = chat_with_sage_deep(
                         messages=st.session_state.sage_messages,
                         wiki_context=wiki_ctx,
@@ -540,6 +634,7 @@ def _render_sage(supabase):
                         date_to=resolved_date_to,
                         source_filter=active_source_filter,
                         question=retrieval_question,
+                        progress=_progress,
                     )
                 else:
                     sage_result = chat_with_sage(
@@ -547,6 +642,14 @@ def _render_sage(supabase):
                         wiki_context=wiki_ctx,
                     )
                 sage_response = sage_result["response"]
+
+            if _status is not None:
+                _failed = is_notice_response(sage_response)
+                _status.update(
+                    label="Engine failure — see notice" if _failed else "Research complete",
+                    state="error" if _failed else "complete",
+                    expanded=False,
+                )
 
             st.markdown(sage_response)
 
@@ -623,11 +726,19 @@ def _render_sage(supabase):
                     answer_mode="deep" if deep_mode else "fast",
                 )
 
-        assistant_msg = {"role": "assistant", "content": sage_response}
+        assistant_msg = {"role": "assistant", "content": sage_response, "id": str(uuid.uuid4())}
         if reply_articles:
             assistant_msg["articles"] = reply_articles
         assistant_msg["answer_mode"] = "deep" if deep_mode else "fast"
         assistant_msg["scope"] = active_scope
+        # Phase 9.2: persist the resolved retrieval question so the
+        # "Interpreted as" caption survives the post-reply rerun.
+        if retrieval_question != user_input:
+            assistant_msg["interpreted_question"] = retrieval_question
+        # Phase 9.5: persist deep-pipeline metadata so the stage breakdown
+        # survives the rerun too (was generation-run-only before).
+        if pipe.get("mode") == "deep":
+            assistant_msg["pipeline"] = pipe
         # Phase 9.1/9.4: engine-failure notices are marked so they never
         # re-enter prompts as Sage turns (fold_conversation excludes them).
         if is_notice_response(sage_response):

@@ -204,8 +204,16 @@ def export_conversation_markdown(
     messages: List[Dict[str, str]],
     theme_filter: Optional[str] = None,
     period_label: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    source_filter: Optional[str] = None,
 ) -> str:
-    """Format conversation as downloadable Markdown."""
+    """Format conversation as downloadable Markdown.
+
+    Phase 9.6: the header carries the RESOLVED research scope (window +
+    source), and each Sage reply is footnoted with its answer mode and the
+    scope it was grounded in, so the report is self-describing.
+    """
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [
         f"# 🔮 Sage Research Report: {title}",
@@ -213,10 +221,11 @@ def export_conversation_markdown(
         "",
         f"- **Theme Focus:** {theme_filter or 'All Themes'}",
         f"- **Time Period:** {period_label or 'Archive Default'}",
-        "",
-        "---",
-        "",
     ]
+    if date_from or date_to:
+        lines.append(f"- **Resolved Window:** {date_from or 'archive start'} → {date_to or 'latest'}")
+    lines.append(f"- **Source Scope:** {source_filter or 'All Sources'}")
+    lines += ["", "---", ""]
 
     for msg in messages:
         role = msg.get("role", "user")
@@ -225,6 +234,22 @@ def export_conversation_markdown(
             lines.append(f"### 👤 User\n\n{content}\n")
         else:
             lines.append(f"### 🔮 Sage\n\n{content}\n")
+            meta = []
+            if msg.get("answer_mode"):
+                meta.append(f"mode: {msg['answer_mode']}")
+            scope = msg.get("scope")
+            if isinstance(scope, dict):
+                meta.append(
+                    "scope: " + " · ".join([
+                        scope.get("theme") or "All Themes",
+                        scope.get("period") or "archive default",
+                        scope.get("source") or "All Sources",
+                    ])
+                )
+            if msg.get("kind") == "notice":
+                meta.append("engine-failure notice")
+            if meta:
+                lines.append(f"*{' · '.join(meta)}*\n")
         lines.append("---\n")
 
     return "\n".join(lines)

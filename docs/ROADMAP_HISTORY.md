@@ -530,7 +530,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 
 ---
 
-## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.3 landed)*
+## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.5 landed, 9.6 partial)*
 
 Opened from a full assessment of the conversation module. Findings and the
 remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
@@ -615,6 +615,42 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
     or run a same-day control before touching code.
   - Tests: `test_sage_conversations.py` (+3 scope roundtrip/pass-through/
     legacy-None), `test_sage_agent.py` (+4 fold scope annotation).
+- [x] **9.4 Retry (2026-12-03).** ↻ Retry button on a trailing notice
+  message: pops the notice, reuses the last user question (no duplicate
+  turn), regenerates in place. Notice marking/exclusion landed with 9.1.
+- [x] **9.5 Thread reliability & visible progress (2026-12-03).**
+  - Thread auto-created + user turn persisted BEFORE generation — judge
+    and feedback rows carry a real `conversation_id` from the first reply;
+    a refresh mid-generation no longer loses the turn.
+  - Per-message UUIDs (`id`) key rating/correction widgets — index keys
+    collided across thread switches. Feedback linkage stays question-text
+    based (a `message_id` column would need a schema add — deferred).
+  - Deep mode: `chat_with_sage_deep(progress=callable)` reports stage
+    boundaries (Scout / Retrieval i/N / Analyst / Fact-Check / Revision);
+    the UI renders them in `st.status` (fast mode keeps the spinner).
+    Callback errors swallowed — progress never breaks a reply.
+  - Persistence fix found by live smoke: the "Interpreted as" caption and
+    the deep pipeline breakdown only rendered during the generation run
+    and vanished on `st.rerun()`. Both now ride on the assistant message
+    (`interpreted_question`, `pipeline`) and render in the history loop.
+- [ ] **9.6 Polish — partial (2026-12-03).** Done: clickable starter
+  buttons; ✏️ rename popover; export enriched (resolved window/source
+  header + per-reply mode/scope/notice footnotes). Remaining: suggested
+  follow-ups, Tier-2/3 citation popovers, conversation search.
+  - **Live-smoke findings (Playwright, real app + archive):** (a) widget
+    keys cannot be set after instantiation — the starter's scope widening
+    must hand off via a pending key applied pre-widget on the next run
+    (`sage_pending_period`), same pattern as the restored-source handoff;
+    (b) historical starters under the default Last-30-Days window
+    intersect to nothing — starters now widen to Full Archive; (c) the
+    collapsed selectbox label can lag a rerun (Streamlit cosmetic quirk —
+    dropdown options are correct). Verified end-to-end: starter → scoped
+    retrieval → auto-save to the native table → thread restore (scope +
+    messages) → follow-up condensation ("What about robotics?" → September
+    robotics; "And in October?" → October robotics) → persisted captions →
+    deep pipeline with 30 merged evidence articles.
+  - Tests: `test_sage_pipeline.py` (+2 progress callback), 
+    `test_sage_conversations.py` (+2 enriched export). Full suite 975 pass.
 - **Gate (PASSED 2026-12-02):** gate8 current **1.000** (8/8) vs live
   baseline 0.381 (n=16) and same-day pre-change control **0.975**.
   Methodology note: the first post-change run scored 0.887 and tripped the

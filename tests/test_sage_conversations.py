@@ -179,3 +179,32 @@ def test_scope_defaults_none_for_legacy_saves(temp_conv_file):
     assert conv["date_to"] is None
     assert conv["source_filter"] is None
 
+
+# ---------------------------------------------------------------------------
+# Phase 9.6 — enriched export
+# ---------------------------------------------------------------------------
+
+def test_export_includes_resolved_scope_and_reply_meta():
+    msgs = [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "a", "answer_mode": "deep",
+         "scope": {"theme": "Robotics", "period": "⚡ Last 7 Days", "source": None}},
+    ]
+    md = export_conversation_markdown(
+        "T", msgs, theme_filter="Robotics", period_label="⚡ Last 7 Days",
+        date_from="2026-11-25", date_to="2026-12-03", source_filter="OpenAI Blog",
+    )
+    assert "**Resolved Window:** 2026-11-25 → 2026-12-03" in md
+    assert "**Source Scope:** OpenAI Blog" in md
+    assert "mode: deep" in md
+    assert "scope: Robotics · ⚡ Last 7 Days · All Sources" in md
+
+
+def test_export_legacy_messages_unchanged_shape():
+    md = export_conversation_markdown(
+        "T", [{"role": "user", "content": "q"}, {"role": "assistant", "content": "a"}],
+    )
+    assert "**Source Scope:** All Sources" in md
+    assert "Resolved Window" not in md
+    assert "mode:" not in md
+
