@@ -6,6 +6,31 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-03 — Phase 9: Sage learns to hold a conversation
+Labels: sage, retrieval, evals
+
+**Problem**: Sage's answers were grounded, traced, and graded — but the *conversation around them* was the weakest link. An assessment of the chat module found five faults: history folded into every prompt **unbounded** (cost grows per turn, and stale answers dilute grounding); follow-ups like "what about Gemini?" sent to retrieval as bare fragments; research scope silently drifting mid-thread and restoring wrong from saved threads; engine-failure notices persisted as normal Sage turns; and a refresh mid-generation losing the turn entirely.
+
+**What happened**:
+
+1. **A memory budget for the conversation.** Over 16k chars of history, the last 6 messages stay verbatim and older turns condense into a bounded digest — extractive, deterministic, no extra LLM call. The persona now states the rule that makes it safe: *prior replies are conversation memory, NOT evidence — re-ground every claim in the current context.* That also fixed a subtle evaluation bug: recycled citations from old answers (whose contexts were long gone) were being scored "unsupported" by the faithfulness judge, polluting the very baseline the grounding guard defends.
+
+2. **Follow-ups get resolved before retrieval.** A conservative trigger (short message + anaphora/fragment markers + a prior exchange) fires one cheap `SAGE_CONDENSE` call that rewrites the fragment into a standalone question. Live example from the smoke test: *"What about robotics?"* → *"What were the most important developments in robotics across September 2026?"* — then *"And in October?"* carried the robotics topic into October. Only retrieval sees the rewrite; the conversation and the judge keep your original words, and a "🔎 Interpreted as" caption shows the resolution.
+
+3. **Scope fidelity.** Every turn is stamped with the scope it was asked/answered under; different-scope replies are captioned and tagged in the prompt so windows never blend. Saved threads restore their exact window, theme, and source. Two discoveries along the way: a saved "Current Month (November)" label silently became Last-30-Days when loaded in December (now re-anchored), and the native `sage_conversations` table **had never been created** — threads had been living in a `sync_metadata` fallback all along. Migrated, backfilled, verified.
+
+4. **Reliability.** Threads auto-create and the user turn persists *before* generation (refresh-safe; judge and feedback rows get a real conversation id from turn one). Failed turns offer ↻ Retry in place. Deep mode shows live stage progress (`st.status` fed by a pipeline callback). Message UUIDs replaced index-keyed widgets that collided across thread switches.
+
+5. **Polish that completes the loop.** Clickable starters, suggested drill-downs after each reply (one cheap call, two chips), on-demand popovers for the run briefs and monthly rollups a reply cited — Pillar D's evidence inspection now covers all three memory tiers, not just articles — plus rename, title search, and an export that carries the resolved scope.
+
+**The gate war story**: the first post-change gate8 run scored 0.887 against a 0.925 snapshot — "REGRESSION". Before touching anything, we ran a **same-day control** (stash → gate → restore → gate): pre-change code scored 0.975, the change scored 1.000. The drop was run variance, not the code. A later 0.912 run was resolved the same way — by proving the eval-path prompt was *byte-identical* (the new scope tags only fire on stamped messages; eval sets have none). Observed same-prompt variance band: 0.887–1.000, against a gate epsilon of 0.02. *Lesson: a regression gate on a stochastic system needs a control, not just a threshold — prove the prompt changed before "fixing" a regression that isn't one.*
+
+**The smoke test earned its keep**: three bugs that compile-and-tests missed, all caught by driving the real app with Playwright — setting a Streamlit widget key after instantiation crashes (fixed with a pending-key handoff applied pre-widget next run); the "Interpreted as" caption and deep-pipeline breakdown vanished on the post-reply rerun (now persisted on the message); and historical starter questions intersected the default 30-day window down to "no data" (starters now widen to Full Archive).
+
+**Result**: Phase 9 closed — the phased roadmap (0–9) is complete. Gate8 passed (1.000 and 0.925 on controlled runs), 985 tests green. What's next is operational, not architectural: the §6 scheduled-pipeline migration (ingestion out of the request thread, UI read-mostly) and the optional Dockerfile.
+
+---
+
 ## 2026-11-28 — Sage end to end: data, agents, and the grades that keep them honest
 Labels: explainer, sage, evals, retrieval
 

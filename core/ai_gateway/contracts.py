@@ -40,6 +40,9 @@ class TaskType(Enum):
     # retrieval question.  Same verbatim/no-deterministic-fallback contract
     # as the other Sage tasks; failure degrades to the original question.
     SAGE_CONDENSE = "sage_condense"
+    # Phase 9.6: suggest 2 short drill-down follow-ups after a reply.
+    # Failure degrades to no suggestions — never blocks a reply.
+    SAGE_FOLLOWUPS = "sage_followups"
     # Dense vector embeddings (Phase 3, core/embedding.py).  The request
     # carries ``embed_inputs`` (a batch of texts) instead of a single
     # prompt; there is no prompt template, no output schema, and no

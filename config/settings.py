@@ -600,6 +600,8 @@ _SAGE_DEFAULTS = {
     # 9.2: follow-up questions rewritten into standalone retrieval queries.
     "sage_condense_enabled": True,
     "sage_condense_trigger_chars": 100,    # max latest-message length to trigger
+    # 9.6: suggested drill-down follow-ups after each reply.
+    "sage_followups_enabled": True,
 }
 
 

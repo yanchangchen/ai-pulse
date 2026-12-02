@@ -530,7 +530,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 
 ---
 
-## Phase 9 — Conversation memory & interaction quality *(opened 2026-12-02; 9.1–9.5 landed, 9.6 partial)*
+## Phase 9 — Conversation memory & interaction quality *(CLOSED 2026-12-03)*
 
 Opened from a full assessment of the conversation module. Findings and the
 remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
@@ -633,10 +633,26 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
     the deep pipeline breakdown only rendered during the generation run
     and vanished on `st.rerun()`. Both now ride on the assistant message
     (`interpreted_question`, `pipeline`) and render in the history loop.
-- [ ] **9.6 Polish — partial (2026-12-03).** Done: clickable starter
-  buttons; ✏️ rename popover; export enriched (resolved window/source
-  header + per-reply mode/scope/notice footnotes). Remaining: suggested
-  follow-ups, Tier-2/3 citation popovers, conversation search.
+- [x] **9.6 Polish (2026-12-03).** Clickable starter buttons; ✏️ rename
+  popover; 🔍 title-search popover filtering the thread selector; export
+  enriched (resolved window/source header + per-reply mode/scope/notice
+  footnotes). Plus:
+  - **Suggested drill-downs**: `TaskType.SAGE_FOLLOWUPS` (same routing
+    shape) + `suggest_followups(question, answer, articles)` — one cheap
+    call (temp 0.3, 200 tokens) over the question, condensed answer, and
+    top-5 evidence titles → 2 validated chips (≤100 chars, deduped) under
+    the LATEST reply only; persisted on the message; click feeds the
+    starter/pending-question path. Degrades to `[]` on any failure; kill
+    switch `sage_followups_enabled`. Not part of the answer prompt — no
+    gate8 implication.
+  - **Tier-2/3 citation popovers (Pillar D complete)**:
+    `parse_reply_citations()` extracts `[Theme · Run YYYY-MM-DD]` and
+    `[Theme · Month YYYY-MM]` cites (Markdown-link forms included,
+    deduped, capped 12). A per-reply "📚 Inspect run/rollup citations"
+    button toggles a session flag; only then are the cited blocks fetched
+    (one `get_summaries_across_runs` per distinct date + one rollup fetch)
+    — collapsed history never hits the database. Works retroactively on
+    old replies (parsed from content, nothing extra stored).
   - **Live-smoke findings (Playwright, real app + archive):** (a) widget
     keys cannot be set after instantiation — the starter's scope widening
     must hand off via a pending key applied pre-widget on the next run
@@ -649,8 +665,10 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
     messages) → follow-up condensation ("What about robotics?" → September
     robotics; "And in October?" → October robotics) → persisted captions →
     deep pipeline with 30 merged evidence articles.
-  - Tests: `test_sage_pipeline.py` (+2 progress callback), 
-    `test_sage_conversations.py` (+2 enriched export). Full suite 975 pass.
+  - Tests: `test_sage_pipeline.py` (+2 progress callback),
+    `test_sage_conversations.py` (+2 enriched export), `test_sage_agent.py`
+    (+10 followups/citation parsing), `test_gateway_sage_tasks.py`
+    (SAGE_FOLLOWUPS in the agent-task matrix).
 - **Gate (PASSED 2026-12-02):** gate8 current **1.000** (8/8) vs live
   baseline 0.381 (n=16) and same-day pre-change control **0.975**.
   Methodology note: the first post-change run scored 0.887 and tripped the

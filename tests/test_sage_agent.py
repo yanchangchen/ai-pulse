@@ -1,6 +1,8 @@
 """Tests for the Sage agent module — relevance scoring, first-appearance
 annotation, context building, and gateway-routed chat."""
 
+import json
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,6 +16,8 @@ from core.sage_agent import (
     condense_question,
     fold_conversation,
     is_notice_response,
+    parse_reply_citations,
+    suggest_followups,
     SAGE_SYSTEM_PROMPT,
     SAGE_INTRO,
 )
@@ -1524,3 +1528,80 @@ class TestCondenseQuestion:
         with patch("core.sage_agent.get_gateway", return_value=gateway):
             assert condense_question(msgs) == "What about Gemini?"
         gateway.execute.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Phase 9.6 — follow-up suggestions & citation parsing
+# ---------------------------------------------------------------------------
+
+class TestSuggestFollowups:
+    def test_success_returns_two(self):
+        gateway = _mock_gateway(_gateway_result(
+            payload='{"followups": ["Did Nvidia\'s platform see adoption?", "What changed in October?"]}'
+        ))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = suggest_followups("q", "a", [{"title": "T1"}])
+        assert out == ["Did Nvidia's platform see adoption?", "What changed in October?"]
+        request = gateway.execute.call_args.args[0]
+        assert request.task is TaskType.SAGE_FOLLOWUPS
+        assert request.allow_deterministic_fallback is False
+        assert "T1" in request.input
+
+    def test_failure_returns_empty(self):
+        gateway = _mock_gateway(_gateway_result(status="failure", error="boom"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert suggest_followups("q", "a") == []
+
+    def test_exception_returns_empty(self):
+        gateway = MagicMock()
+        gateway.execute = AsyncMock(side_effect=RuntimeError("down"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert suggest_followups("q", "a") == []
+
+    def test_malformed_json_returns_empty(self):
+        gateway = _mock_gateway(_gateway_result(payload="not json at all"))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert suggest_followups("q", "a") == []
+
+    def test_overlong_and_duplicate_items_filtered(self):
+        gateway = _mock_gateway(_gateway_result(payload=json.dumps({
+            "followups": ["y" * 150, "good one?", "good one?", "q", "second?"]
+        })))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            out = suggest_followups("q", "a")
+        assert out == ["good one?", "second?"]
+
+    def test_kill_switch_no_call(self):
+        gateway = _mock_gateway(_gateway_result(payload='{"followups": ["x?"]}'))
+        with patch("core.sage_agent.get_gateway", return_value=gateway):
+            assert suggest_followups("q", "a", settings={"sage_followups_enabled": False}) == []
+        gateway.execute.assert_not_called()
+
+
+class TestParseReplyCitations:
+    def test_run_and_month_citations(self):
+        content = (
+            "Early signs [AI Security & Trust · Run 2026-09-10](https://x/1) "
+            "and later [Agentic Systems & DevTools · Run 2026-09-12]. "
+            "The arc [AI Security & Trust · Month 2026-10] continued."
+        )
+        cites = parse_reply_citations(content)
+        assert cites["runs"] == [
+            ("AI Security & Trust", "2026-09-10"),
+            ("Agentic Systems & DevTools", "2026-09-12"),
+        ]
+        assert cites["months"] == [("AI Security & Trust", "2026-10")]
+
+    def test_dedup_preserves_order(self):
+        content = "[T · Run 2026-09-10] [T · Run 2026-09-10] [T · Run 2026-09-11]"
+        assert parse_reply_citations(content)["runs"] == [
+            ("T", "2026-09-10"), ("T", "2026-09-11"),
+        ]
+
+    def test_cap_at_12(self):
+        content = " ".join(f"[T · Run 2026-09-{d:02d}]" for d in range(1, 21))
+        assert len(parse_reply_citations(content)["runs"]) == 12
+
+    def test_empty_and_non_citations(self):
+        assert parse_reply_citations("") == {"runs": [], "months": []}
+        assert parse_reply_citations("[T · Run not-a-date]")["runs"] == []

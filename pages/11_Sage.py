@@ -172,11 +172,83 @@ def _render_pipeline_detail(pipe):
             st.caption(" · ".join(ids) + " (llm_calls / Langfuse)")
 
 
+def _render_run_evidence(msg, supabase):
+    """Phase 9.6 (Pillar D beyond Tier-1): inspect the run briefs and monthly
+    rollups a reply cited as "[Theme · Run date]" / "[Theme · Month YYYY-MM]".
+
+    On-demand: a button toggles a per-message session flag, and only then
+    are the cited blocks fetched (one summaries query per distinct date,
+    one rollup fetch) — collapsed history never hits the database.
+    """
+    from core.sage_agent import parse_reply_citations
+    from core.design_system import sanitize_summary_html
+
+    cites = parse_reply_citations(msg.get("content", ""))
+    if not cites["runs"] and not cites["months"]:
+        return
+    mid = msg.get("id") or str(abs(hash(msg.get("content", ""))))
+    flag = f"sage_show_runs_{mid}"
+    n = len(cites["runs"]) + len(cites["months"])
+    if not st.session_state.get(flag):
+        if st.button(f"📚 Inspect run/rollup citations ({n})", key=f"sage_runs_btn_{mid}"):
+            st.session_state[flag] = True
+            st.rerun()
+        return
+
+    with st.expander("📚 Run & rollup evidence", expanded=True):
+        by_date = {}
+        for theme, d in cites["runs"]:
+            by_date.setdefault(d, []).append(theme)
+        for d in sorted(by_date):
+            try:
+                rows = supabase.get_summaries_across_runs(date_from=d, date_to=d, limit=50) or []
+            except Exception:
+                rows = []
+            if not isinstance(rows, list):
+                rows = []
+            for theme in by_date[d]:
+                row = next((r for r in rows if r.get("theme_name") == theme), None)
+                if row:
+                    st.markdown(f"**[{theme}] · Run {d}**")
+                    st.markdown(
+                        f"*What happened:* {sanitize_summary_html(row.get('what_is_happening', '') or '')}\n\n"
+                        f"*Significance:* {sanitize_summary_html(row.get('why_it_matters', '') or '')}\n\n"
+                        f"*Watchlist:* {sanitize_summary_html(row.get('what_to_watch', '') or '')}"
+                    )
+                else:
+                    st.caption(f"[{theme}] · Run {d} — not found in the archive")
+        if cites["months"]:
+            try:
+                rollups = supabase.get_monthly_syntheses() or []
+            except Exception:
+                rollups = []
+            if not isinstance(rollups, list):
+                rollups = []
+            for theme, m in cites["months"]:
+                row = next(
+                    (r for r in rollups
+                     if r.get("theme_name") == theme and r.get("year_month") == m),
+                    None,
+                )
+                if row:
+                    st.markdown(f"**[{theme}] · Month {m} (macro rollup)**")
+                    st.markdown(sanitize_summary_html(row.get("macro_summary", "") or ""))
+                    for ms in (row.get("key_milestones") or [])[:3]:
+                        if isinstance(ms, dict) and ms.get("milestone"):
+                            st.markdown(f"- {ms.get('date', '')} — {sanitize_summary_html(str(ms['milestone']))}")
+                else:
+                    st.caption(f"[{theme}] · Month {m} — rollup not found")
+        if st.button("Hide evidence", key=f"sage_runs_hide_{mid}"):
+            st.session_state[flag] = False
+            st.rerun()
+
+
 def _render_sage(supabase):
     """The Sage chat interface: conversations, scope control, fast/deep modes."""
     from core.sage_agent import (
         SAGE_INTRO, build_wiki_context, chat_with_sage,
         condense_question, is_notice_response, _format_scope,
+        suggest_followups,
     )
     from core.sage_pipeline import chat_with_sage_deep
     from core.evaluator import record_sage_faithfulness
@@ -232,6 +304,11 @@ def _render_sage(supabase):
     # 1. Conversation Management Bar
     # -------------------------------------------------------------------------
     saved_convs = list_saved_conversations()
+    # Phase 9.6: title search keeps the thread selector usable as the
+    # archive of conversations grows.
+    _conv_search = (st.session_state.get("sage_conv_search") or "").strip().lower()
+    if _conv_search:
+        saved_convs = [c for c in saved_convs if _conv_search in c.get("title", "").lower()]
 
     conv_options = {"__active__": f"💬 Current Session ({len(st.session_state.sage_messages)} msgs)"}
     for c in saved_convs:
@@ -243,7 +320,7 @@ def _render_sage(supabase):
     if active_id not in conv_options:
         active_id = "__active__"
 
-    col_conv_select, col_new, col_save, col_export, col_del, col_rename = st.columns([3.6, 1.2, 1.3, 1.3, 1.0, 0.9])
+    col_conv_select, col_new, col_save, col_export, col_del, col_rename, col_search = st.columns([3.3, 1.1, 1.2, 1.2, 0.9, 0.8, 0.8])
 
     with col_conv_select:
         selected_conv_key = st.selectbox(
@@ -385,6 +462,12 @@ def _render_sage(supabase):
                         st.rerun()
         else:
             st.button("✏️", key="sage_rename_disabled", disabled=True, help="Save the conversation first")
+
+    with col_search:
+        with st.popover("🔍", help="Filter conversations by title"):
+            st.text_input("Search titles", key="sage_conv_search", placeholder="e.g. robotics")
+            if st.session_state.get("sage_conv_search"):
+                st.caption(f"{len(saved_convs)} match(es)")
 
     # -------------------------------------------------------------------------
     # 2. Scope & Research Filters (Period, Theme, Source) + Deep-research mode
@@ -549,12 +632,21 @@ def _render_sage(supabase):
                 if msg.get("pipeline"):
                     _render_pipeline_detail(msg["pipeline"])
                 _render_sage_article_evidence(msg.get("articles"))
+                _render_run_evidence(msg, supabase)
                 _render_reply_rating(msg, _idx)
                 # Phase 9.3: flag replies grounded in a different scope than
                 # the current one — their evidence window may no longer apply.
                 _msg_scope = msg.get("scope")
                 if _msg_scope and _msg_scope != active_scope:
                     st.caption(f"🔭 Answered under a different scope: {_format_scope(_msg_scope)}")
+                # Phase 9.6: suggested drill-downs under the LATEST reply only.
+                if _idx == _last_idx and msg.get("followups"):
+                    _fcols = st.columns(len(msg["followups"]))
+                    _mid = msg.get("id") or _idx
+                    for _fi, _fq in enumerate(msg["followups"]):
+                        if _fcols[_fi].button(f"↳ {_fq}", key=f"sage_followup_{_mid}_{_fi}", use_container_width=True):
+                            st.session_state["sage_pending_question"] = _fq
+                            st.rerun()
             elif msg.get("kind") == "notice" and _idx == _last_idx:
                 # Phase 9.4: retry the failed turn in place — no duplicate
                 # user message, the notice is replaced by the new reply.
@@ -726,7 +818,15 @@ def _render_sage(supabase):
                     answer_mode="deep" if deep_mode else "fast",
                 )
 
+        # Phase 9.6: suggested drill-downs after a real reply (one cheap
+        # call; degrades to [] on any failure — never blocks the reply).
+        _followups = []
+        if not is_notice_response(sage_response):
+            _followups = suggest_followups(user_input, sage_response, reply_articles)
+
         assistant_msg = {"role": "assistant", "content": sage_response, "id": str(uuid.uuid4())}
+        if _followups:
+            assistant_msg["followups"] = _followups
         if reply_articles:
             assistant_msg["articles"] = reply_articles
         assistant_msg["answer_mode"] = "deep" if deep_mode else "fast"

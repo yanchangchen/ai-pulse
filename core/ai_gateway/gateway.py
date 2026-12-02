@@ -86,7 +86,7 @@ class ModelGateway:
                     "provider": "google",
                     "model": "gemini-3.8-flash",
                     "tasks": ["categorise", "extract", "summarise", "synthesise", "evaluate", "sage_chat",
-                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense"],
+                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense", "sage_followups"],
                     "cost_class": "medium",
                     "priority": 2,
                     "thinking_level": "low",
@@ -95,7 +95,7 @@ class ModelGateway:
                     "provider": "google",
                     "model": "gemini-3.6-flash",
                     "tasks": ["summarise", "synthesise", "project", "sage_chat",
-                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense"],
+                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense", "sage_followups"],
                     "cost_class": "medium",
                     "priority": 3,
                     "thinking_level": "medium",
@@ -104,7 +104,7 @@ class ModelGateway:
                     "provider": "qwen",
                     "model": "qwen3.8-flash",
                     "tasks": ["categorise", "extract", "summarise", "synthesise", "project", "evaluate", "sage_chat",
-                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense"],
+                              "sage_scout", "sage_factcheck", "sage_analyst", "sage_condense", "sage_followups"],
                     "cost_class": "low",
                     "priority": 1,
                     "context_window": 1_000_000,
@@ -231,6 +231,16 @@ class ModelGateway:
                 # Sage tasks; a failed rewrite degrades to the raw question
                 # in core/sage_agent.condense_question, never a stand-in.
                 "sage_condense": {
+                    "primary": "qwen3.8-flash",
+                    "fallback": [
+                        "gemini-3.6-flash",
+                        "gemini-3.8-flash",
+                    ],
+                    "deterministic_fallback": False,
+                },
+                # Phase 9.6 follow-up suggestions: same shape; a failed
+                # suggestion call simply renders no chips.
+                "sage_followups": {
                     "primary": "qwen3.8-flash",
                     "fallback": [
                         "gemini-3.6-flash",

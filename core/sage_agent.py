@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import json
 import re
 from collections import Counter
 from datetime import datetime, timezone
@@ -1293,6 +1294,96 @@ def condense_question(
         return question
     logger.info("Sage follow-up condensed: %r -> %r", question[:80], rewritten[:80])
     return rewritten
+
+
+_FOLLOWUPS_SYSTEM = (
+    "You suggest follow-up research questions for an AI-news archive analyst. "
+    "Given a question, its answer, and the evidence titles, propose exactly 2 "
+    "short drill-down questions a researcher would naturally ask next — specific "
+    "to the entities, dates, or tensions in the answer (never generic). "
+    'Output ONLY a JSON object: {"followups": ["...", "..."]}. '
+    "Each question under 90 characters. No commentary."
+)
+
+
+def suggest_followups(
+    question: str, answer: str, articles: Optional[List[Dict]] = None,
+    settings: Optional[Dict] = None,
+) -> List[str]:
+    """Two short drill-down suggestions after a reply (Phase 9.6).
+
+    One cheap ``SAGE_FOLLOWUPS`` call over the question, the condensed
+    answer, and the top evidence titles.  Degrades to ``[]`` on any failure,
+    malformed output, or with ``sage_followups_enabled`` off — suggestions
+    are polish, never a dependency of the reply.
+    """
+    if settings is None:
+        from config.settings import get_sage_settings
+        settings = get_sage_settings()
+    if not settings.get("sage_followups_enabled", True):
+        return []
+    titles = [str(a.get("title", "")) for a in (articles or [])[:5] if a.get("title")]
+    prompt = (
+        f"System: {_FOLLOWUPS_SYSTEM}\n\n"
+        f"QUESTION: {question}\n"
+        f"ANSWER (condensed): {_condense_text(str(answer), 800)}\n"
+        f"EVIDENCE TITLES: {'; '.join(titles) or '(none)'}\n"
+        "Produce the JSON object."
+    )
+    request = AITaskRequest(
+        task=TaskType.SAGE_FOLLOWUPS,
+        input=prompt,
+        temperature=0.3,
+        max_tokens=200,
+        allow_deterministic_fallback=False,
+        metadata={"caller": "sage_agent", "stage": "followups"},
+    )
+    try:
+        result: AITaskResult = asyncio.run(get_gateway().execute(request))
+    except Exception as e:
+        logger.debug("Sage followups call failed: %s", e)
+        return []
+    if not (result and result.is_success() and isinstance(result.result, str)):
+        return []
+    text = str(result.result)
+    first, last = text.find("{"), text.rfind("}")
+    if not (0 <= first < last):
+        return []
+    try:
+        parsed = json.loads(text[first:last + 1])
+    except (ValueError, TypeError):
+        return []
+    raw = parsed.get("followups") if isinstance(parsed, dict) else None
+    if not isinstance(raw, list):
+        return []
+    out: List[str] = []
+    for item in raw:
+        s = str(item).strip()
+        if s and len(s) <= 100 and s != question and s not in out:
+            out.append(s)
+        if len(out) == 2:
+            break
+    return out
+
+
+# Citation forms Sage's persona emits: "[Theme · Run YYYY-MM-DD]" and
+# "[Theme · Month YYYY-MM]" — optionally wrapped as Markdown links.
+_RUN_CITE_RE = re.compile(r"\[([^\[\]]+?) · Run (\d{4}-\d{2}-\d{2})\]")
+_MONTH_CITE_RE = re.compile(r"\[([^\[\]]+?) · Month (\d{4}-\d{2})\]")
+_CITATION_CAP = 12
+
+
+def parse_reply_citations(content: str) -> Dict[str, List[Tuple[str, str]]]:
+    """Extract run and rollup citations from a Sage reply (Phase 9.6).
+
+    Returns ``{"runs": [(theme, date), ...], "months": [(theme, month), ...]}``
+    — deduplicated, order-preserving, capped at 12 each.  Feeds the UI's
+    on-demand run/rollup evidence popover (Pillar D beyond Tier-1 articles).
+    """
+    text = str(content or "")
+    runs = list(dict.fromkeys(_RUN_CITE_RE.findall(text)))
+    months = list(dict.fromkeys(_MONTH_CITE_RE.findall(text)))
+    return {"runs": runs[:_CITATION_CAP], "months": months[:_CITATION_CAP]}
 
 
 def chat_with_sage(

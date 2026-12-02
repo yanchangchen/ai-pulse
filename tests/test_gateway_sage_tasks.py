@@ -12,7 +12,7 @@ from core.ai_gateway.gateway import ModelGateway
 
 AGENT_TASKS = [
     TaskType.SAGE_SCOUT, TaskType.SAGE_FACTCHECK, TaskType.SAGE_ANALYST,
-    TaskType.SAGE_CONDENSE,
+    TaskType.SAGE_CONDENSE, TaskType.SAGE_FOLLOWUPS,
 ]
 
 

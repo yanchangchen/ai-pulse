@@ -324,6 +324,16 @@ theme_filter, period_label)`, `delete_conversation`,
   the history loop — they no longer vanish on the post-reply rerun.
 - Export (Phase 9.6) carries the resolved window/source in the header and
   per-reply mode/scope footnotes.
+- **Phase 9.6 polish:** ✏️ rename + 🔍 title-search popovers in the
+  conversations bar; clickable starter prompts (widen scope to Full
+  Archive); **suggested drill-downs** — `suggest_followups()` makes one
+  cheap `SAGE_FOLLOWUPS` call per real reply and 2 chips render under the
+  latest reply (persisted on the message; kill switch
+  `sage_followups_enabled`); **run/rollup citation popovers** —
+  `parse_reply_citations()` extracts `[Theme · Run date]` /
+  `[Theme · Month YYYY-MM]` cites and an on-demand button fetches the
+  exact Tier-2 briefs / Tier-3 rollups (Pillar D covers all three tiers;
+  collapsed history never queries the database).
 - Long threads are bounded at prompt time by `fold_conversation()` (§3),
   not at storage time — full history stays persisted and exportable.
 - **Storage:** the native `sage_conversations` table is live (both
@@ -358,6 +368,7 @@ theme_filter, period_label)`, `delete_conversation`,
 | `sage_history_verbatim_msgs` | 6 | trailing messages kept verbatim when condensing |
 | `sage_condense_enabled` | True | 9.2 kill switch (False = raw question to retrieval) |
 | `sage_condense_trigger_chars` | 100 | max latest-message length for the follow-up rewrite trigger |
+| `sage_followups_enabled` | True | 9.6 suggested drill-down chips after each reply |
 
 All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 
