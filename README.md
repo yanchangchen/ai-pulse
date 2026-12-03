@@ -184,6 +184,7 @@ not pytest tests.
 | [Configuration](docs/CONFIGURATION.md) | Secrets/env resolution, settings constants, custom_settings/custom_keywords, gateway tunables |
 | [Supabase](docs/SUPABASE.md) | Schema, migrations, RLS, app_settings KV store, test isolation |
 | [Embedding Providers](docs/EMBEDDING_PROVIDERS.md) | Live Cloudflare Workers AI pipeline, provider options (Gemini code default, Jina, self-deployed Render), adapter/re-embed runbook, closed metrics-watch results |
+| [Roadmap v2](docs/ROADMAP_V2.md) | **The next program (Phases 10–15)**: evidence depth → measurement validity → story clustering → structured answers → delivery → hardening, with deliverables, gates, and sequencing |
 | [Future.md](Future.md) | Standing Sage RAG roadmap: hybrid retrieval, temporal awareness, hierarchical memory, multi-agent synthesis, improvement loop |
 | [Roadmap History](docs/ROADMAP_HISTORY.md) | Implementation notes for every completed phase (0–7) |
 | [BLOG.md](BLOG.md) | Engineering lessons learned, dated entries grouped by 2-week blocks |

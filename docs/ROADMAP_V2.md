@@ -1,0 +1,373 @@
+# AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
+
+**Status:** planned 2026-12-03. Nothing in this document is implemented yet.
+**Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+**This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
+
+---
+
+## 1. Why a second roadmap
+
+The first roadmap made Sage a grounded, traced, evaluated research agent. The audit of 2026-12-03 (see [BLOG.md](../BLOG.md), "The audit: excellent instruments, thin evidence") found that the remaining limits are no longer inside the agent loop. They are in the inputs, the measurement, and the product shape:
+
+1. **The evidence layer is thin.** Embeddings and answers are built from `title + summary` (≤1,500 chars), and both the summariser and Sage see only ~300 chars per article. There is no full text, no passage chunking, and no reranker. The system is exceptionally well-instrumented, but it is reading teasers.
+2. **The gate is statistically underpowered.** Same-prompt variance in Phase 9 was 0.887–1.000 against a gate epsilon of 0.02. A pointwise judge cannot separate a real regression from noise, and faithfulness-to-context does not prove truth when the context is an LLM-written rollup.
+3. **The archive has no news structure and no delivery surface.** Articles are independent; there are no story clusters, no corroboration counts, no "what changed since last run", no watchlists, no scheduled digest, and no auth/RLS suitable for a public host.
+
+This roadmap fixes those in that order. It does **not** invalidate Phases 0–9; it builds on them.
+
+---
+
+## 2. Diagnosis and north star
+
+### 2.1 Three ceilings
+
+| Ceiling | Evidence in the codebase | Consequence |
+|---|---|---|
+| **Evidence depth** | `compose_embed_text` = title + summary; `article_embeddings` has `UNIQUE(article_id)`; `RSS_SUMMARY_MAX_CHARS=1500`; summariser clip 300; `ARTICLE_SNIPPET_CHARS=300` | Retrieval, briefs, and citations cannot exceed what a teaser contains; "what exactly did they say?" is unanswerable. |
+| **Measurement validity** | One pointwise judge, one model, no human calibration set, no repeated seeds; Phase 9 variance 0.887–1.000 vs ε=0.02 | Gates cannot reliably detect small regressions; the improvement loop can overfit judge noise. |
+| **Product shape** | On-load `BackgroundRefresher`; no scheduled job; no digest/alerts/watchlists; public anon write grants | The intelligence is pull-only, single-user, and unsafe to host publicly as-is. |
+
+### 2.2 North star
+
+**A decision-grade intelligence system:** every answer can be traced to the exact passage that supports it, every ship/no-ship decision is statistically defensible, and the day's signal arrives without the user having to remember to open a dashboard.
+
+### 2.3 Guardrail metrics (do not regress)
+
+- Answer faithfulness / citation support must not fall below the Phase 10 baseline.
+- Retrieval p95 latency stays ≤3s.
+- Monthly cost stays within the existing free-tier posture (Supabase 500MB, free LLM quotas); any phase that changes the cost profile must include a budget check.
+- No phase removes a fallback path without 14 days of healthy operation.
+
+---
+
+## 3. Operating rules (inherited from the first roadmap)
+
+1. **Small, shippable sub-steps.** Each numbered step lands independently, behind a kill switch where it changes prompt/assembly/retrieval.
+2. **Gate before ship.** Every step names its proof. Gate verdicts snapshot to `app_settings` and render on the Eval Sets / Quality pages.
+3. **Same-day controls.** Compare old vs new on the same day and the same archive; never compare against a stale snapshot.
+4. **Degrade honestly.** Missing embeddings, failed extraction, or a dead tool fall back to the previous path and say so.
+5. **Audit the instrument before trusting it.** A change to the judge is a product change; version the judge prompt and model with the eval snapshot.
+6. **Documentation lands with the code.** Each completed phase updates this file's status, `docs/ROADMAP_HISTORY.md`, and the focused doc (`docs/SAGE.md`, `docs/ARCHITECTURE.md`, etc.).
+
+---
+
+## 4. Phase map
+
+### 4.1 What each phase achieves
+
+| Phase | Delivers | The user-visible change | Proof it worked |
+|---|---|---|---|
+| **10 — Evidence depth** | Full text, passage chunks, contextual embeddings, passage-level citations | Answers quote what was actually written; retrieval stops being teaser-limited | Passage Recall@10, citation support rate, storage/latency |
+| **11 — Measurement validity** | Paired A/B harness, human calibration set, citation + answerability metrics | Ship/no-ship decisions become trustworthy | Cohen's κ, CI separation, A/A and injected-regression tests |
+| **12 — News structure** | Story clusters, source corroboration, "what changed since last run" | A delta feed instead of a wall of articles | Cluster precision/recall, repetition reduction, change-feed precision |
+| **13 — Structured answers** | Entity index + read-only query tools for Sage | Counts, lists, comparisons, timelines answered exactly | Tool-selection accuracy, answer accuracy, zero write access |
+| **14 — Delivery** | Scheduled pipeline, digest, watchlists, personalization, counterpoint panel | Intelligence arrives daily and is filtered to the reader | Run success, freshness, delivery rate, preference, diversity |
+| **15 — Hardening** | Auth/RLS, CI, SLOs, modularization, documentation hygiene | Safe to share, sustainable to change, observable in operation | Security checklist, CI green, SLOs, module size, restore drill |
+
+### 4.2 Dependency graph
+
+```
+Phase 10 (evidence) ──► Phase 11 (measurement) ──► Phase 12 (stories)
+        │                        │                        │
+        │                        └──────────────┬─────────┘
+        ▼                                       ▼
+Phase 13 (structured answers) ◄─────────────────┘
+        │
+        ▼
+Phase 14 (delivery) ──► Phase 15 (hardening)
+```
+
+- **10 before 11:** Phase 10 creates the passage-level retrieval metric that Phase 11's harness will consume.
+- **11 before 12–14:** no later phase ships on the old absolute-score gate.
+- **12 before 13:** stories and entities are the inputs to structured queries and timelines.
+- **13 before 14:** the digest and alerts need story/entity signals to be worth sending.
+- **15 last, with one exception:** if the app is ever exposed publicly before Phase 15, pull 15.1 (auth/RLS) forward immediately.
+
+### 4.3 Effort assumptions
+
+Estimates are **focused engineering days for one person**, excluding calendar wait time and review. They are planning aids, not commitments.
+
+| Phase | Effort | Calendar shape |
+|---|---|---|
+| 10 | 7–9 days | ~2 weeks |
+| 11 | 4–5 days | ~1 week |
+| 12 | 6–8 days | ~1.5–2 weeks |
+| 13 | 8–10 days | ~2 weeks |
+| 14 | 7–9 days | ~2 weeks |
+| 15 | 6–8 days | ~1.5 weeks |
+
+---
+
+## 5. Phase 10 — Evidence depth
+
+**Objective:** make the archive ground in what was actually published, at passage granularity.
+
+**Why now:** every later phase inherits this ceiling. Better retrieval, better citations, better judges, and better briefs all require real article text.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **10.1** | Full-text acquisition: `content_text`, `content_status` (`full` / `summary_only` / `failed`), `content_fetched_at`, `extractor`; new `core/content_extractor.py` (trafilatura primary, readability fallback, RSS summary last); `backfill_content.py` resumable CLI; per-host rate limits and robots compliance | The actual body of each article is stored and auditable; teaser-only rows are marked, never silently treated as full text | On a 200-article stratified sample: extraction success ≥80%, failure ≤10%, median extracted chars ≥1,500 for blogs/news, p95 fetch ≤3s, zero robots violations |
+| **10.2** | Passage chunks: `article_chunks` (`article_id`, `chunk_index`, `text`, `start_char`, `end_char`, `token_count`, `context_prefix`, `embedding halfvec(768)`, `embedding_model`); sentence-boundary chunker (400–800 tokens, 10–15% overlap, max ~20 chunks/article); contextual prefix v1 = title · source · date · theme · nearest heading (LLM-generated prefix v2 only if the eval shows a gain); HNSW + `run_date` indexes | Retrieval can match the specific passage, not the average meaning of a long article; long posts stop being averaged away | Chunk stats sane (no empty/overlong chunks); projected storage ≤300MB for 12 months with `halfvec`; embedding backlog drains to 0; re-embed is idempotent |
+| **10.3** | Passage retrieval and citations: RPC returns `chunk_id`, offsets, and chunk text; RRF dedupes to the article while preserving its best passage; `_select_articles` / `build_wiki_context` pass the passage; Sage evidence shows the excerpt; UI popover highlights the exact supporting span | "What exactly did they say?" becomes answerable; every citation is verifiable against a stored passage; the judge sees the real evidence | Citation support rate ≥0.9 on 50 human-checked claims; no duplicate passages in context; context budget growth ≤10%; retrieval p95 ≤3s |
+| **10.4** | Retrieval eval upgrade: 80–100 questions stratified by entity / conceptual / temporal / multi-hop / unanswerable; gold article **and** passage labels; metrics Recall@10 (article + passage), nDCG@10, MRR; snapshot to `app_settings`; render on Eval Sets | A measurement that can actually detect the improvement from 10.2/10.3 and later regressions | Baseline recorded; passage Recall@10 ≥0.85; nDCG@10 ≥0.65 (initial targets; recalibrate after baseline) |
+
+### Phase exit gate
+
+All four steps pass, plus one end-to-end smoke: ask five multi-month questions, confirm each reply cites real passages and the context budget is within 10% of the Phase 9 baseline. Projected 12-month storage ≤300MB.
+
+### Risks and rollback
+
+- **Extraction quality varies by site.** Fall back to RSS summary, mark `summary_only`, and track the ratio per source on the Sources page.
+- **Storage pressure on Supabase Free.** Use `halfvec`, cap chunks per article, and exempt high-volume aggregators from full-text if needed. The kill switch is a settings flag that reverts retrieval to article-level vectors.
+- **Chunking noise.** Evaluate before enabling for all sources; start with primary blogs/news and expand.
+
+### Out of scope
+
+- Paywalled content, PDF parsing, video transcripts.
+- Multilingual extraction (a later, separate decision).
+- Replacing the article-level vector used by coverage/dedup.
+
+---
+
+## 6. Phase 11 — Measurement validity
+
+**Objective:** make every gate able to tell a real change from run variance, and make the judge a calibrated instrument rather than an oracle.
+
+**Why now:** Phase 12–14 will change prompts, assembly, ranking, and delivery. Without a valid gate, the project cannot honestly claim any of them worked.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **11.1** | Paired A/B harness: `core/eval_ab.py` runs config A and config B on the same question set, 3 seeds each, paired per question; reports mean difference, bootstrap 95% CI, win rate, and a per-question table; snapshots to `app_settings` | Gates that separate signal from noise; no more 0.887–1.000 ambiguity | A/A run shows no significant difference (false-positive rate <10%); an injected 5% degradation is detected in ≥80% of 20 trials |
+| **11.2** | Human calibration set: 50–100 answers scored by the reader on a 5-point rubric (support, specificity, citation validity, usefulness); git-tracked in `eval_sets/human_calibration.json`; judge model + prompt version pinned; Cohen's κ / Spearman against the judge | Evidence the judge is a valid proxy; detects judge drift when the model or prompt changes | κ ≥0.6 (substantial) or Spearman ≥0.7; if below, revise the rubric/prompt before trusting any gate |
+| **11.3** | Citation and answerability metrics: citation precision (does the cited passage support the claim?), citation recall (do claims that need support have citations?), link validity, refusal correctness on the unanswerable subset | Measures truth-support, not just context-faithfulness; catches confident answers to unanswerable questions | Citation precision ≥0.9; refusal accuracy ≥0.8 |
+| **11.4** | Gate integration: `--gate9` (paired) replaces absolute gate8 for answer/assembly changes; page 7 shows CI bands, per-question deltas, and calibration status; shipping rule documented in `docs/SAGE.md` | One shipping rule that a future contributor can read and apply | Every Phase 12–14 change uses the paired gate; rule documented; old gate8 retained for historical comparison only |
+
+### Phase exit gate
+
+A/A and injected-regression tests pass, the human calibration set exists with a recorded κ, and one real prompt change has been shipped (or rejected) using the new gate.
+
+### Risks and rollback
+
+- **Human labelling is slow.** Start with 50; expand only if κ is unstable.
+- **Paired judging costs more calls.** Budget 2× judge calls for gate runs; keep the live chat-time judge unchanged.
+- **Pairwise judges can have position bias.** Swap A/B order on half the runs.
+
+### Out of scope
+
+- Replacing the live chat-time judge; it stays pointwise for cost reasons.
+- Human evaluation of every reply; the calibration set is a sample.
+
+---
+
+## 7. Phase 12 — News structure
+
+**Objective:** turn the article stream into stories, with corroboration and a change feed.
+
+**Why now:** the evidence layer (Phase 10) and the measurement layer (Phase 11) make clustering and delta claims testable. Without stories, the product is a list of articles; with them, it becomes situational awareness.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **12.1** | `stories` schema (`id`, `canonical_title`, `centroid halfvec`, `first_seen`, `last_seen`, `article_count`, `source_count`, `theme_name`, `status`, `key_entities`) + `articles.story_id`; incremental assignment (nearest centroid within 72h, cosine ≥ 0.78, else new); nightly HDBSCAN recluster/merge with stable id mapping; manual merge tool | Articles become events; repeated coverage is grouped; the foundation for deltas, alerts, and corroboration exists | Cluster precision/recall ≥0.85 on 100 hand-labelled article pairs; cluster count sanity-checked against a manual count; backfill complete |
+| **12.2** | Brief integration: summariser groups by story, labels "N sources", demotes syndicated copies, optionally writes a story-level "what happened / why it matters" | Less repetition; corroboration visible; briefs read like news rather than a list | Repetition reduction ≥30% (duplicate source/sentence ratio); Coverage judge and faithfulness no regression |
+| **12.3** | Change feed: `story_events` (`new`, `updated`, `escalated` = source count ↑, `resolved`, `contradicted`); "Since last run" page and digest section showing top new/escalated/resolved stories | The most valuable daily artifact: what changed, not just what happened | Change-feed precision ≥0.8 on a 50-item human sample; no false "resolved" on a spot-check |
+| **12.4** | Cluster and change-feed eval sets; snapshots on Eval Sets; cluster explainability in the UI (why these articles grouped) | The structure is auditable, not a black box | Same as 12.1/12.3, recorded and repeatable |
+
+### Phase exit gate
+
+Stories are live for new runs, the brief shows corroboration counts, the "Since last run" view is truthful on a 7-day sample, and repetition is measurably down.
+
+### Risks and rollback
+
+- **Event boundaries are fuzzy.** Keep the article as the citation unit; stories are a grouping layer, never a replacement for evidence.
+- **Wrong merges are worse than no merges.** Require a manual unmerge path and a conservative threshold; prefer under-merging.
+- **Contradiction detection is hard.** Ship `contradicted` only if precision is acceptable; otherwise mark it "disputed" with both claims and sources.
+
+### Out of scope
+
+- Cross-lingual clustering.
+- Full entity graph construction (Phase 13 is the lightweight index, not a graph database).
+
+---
+
+## 8. Phase 13 — Structured answers
+
+**Objective:** let Sage answer quantitative and relational questions exactly, using a lightweight entity index and read-only query tools.
+
+**Why now:** story ids and entity mentions (from 12.1) give the tools something stable to query. Text-only RAG will keep guessing at counts and lists forever.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **13.1** | Entity/claim extraction at ingest: `entities` (canonical name, type, aliases), `article_entities` (role, confidence), `entity_events` (event type, date, value, article_id, confidence); cheap JSON-schema LLM prompt; alias merge; backfill CLI | A structured index for filters, timelines, watchlists, and corroboration | Entity F1 ≥0.85 on 100 articles; alias-merge precision ≥0.9; extraction cost within budget |
+| **13.2** | Read-only query layer: views `v_run_stats`, `v_theme_month`, `v_source_stats`, `v_entity_timeline`, `v_story_changes`; `core/sage_tools.py` intent → parameterized query for `count`, `list`, `compare`, `timeline`, `source_mix`; optional schema-constrained text-to-SQL with validation, `LIMIT`, statement timeout, read-only role | Counts, lists, comparisons, and timelines answered exactly; fewer hallucinated numbers | Tool-selection accuracy ≥0.9 on 50 questions; answer accuracy ≥0.85; zero write access; p95 <2s |
+| **13.3** | Sage integration: router decides retrieval / tool / both; tool results cited as rows; deep-mode Scout can call tools per sub-query; tool traces in `llm_calls` and Langfuse | Sage becomes an analyst, not only a summariser | Paired gate: no regression on retrieval questions; tool questions improve ≥20 percentage points |
+| **13.4** | Entity timeline UI: mentions over time, related stories, first seen, source mix, links to evidence | A "track this company/model" experience | Smoke test + a reader usefulness rating ≥4/5 on 10 curated entities |
+
+### Phase exit gate
+
+A curated 50-question structured set passes; text-only questions do not regress under the paired gate; no tool can write.
+
+### Risks and rollback
+
+- **Text-to-SQL is a new hallucination surface.** Prefer parameterized intent tools; validate every query; run as a read-only role; cap rows and time.
+- **Entity extraction cost.** Batch and cache; extract only title + summary + first chunk if volume demands.
+- **Alias collisions.** Require confidence and a manual merge queue; never silently merge low-confidence aliases.
+
+### Out of scope
+
+- A graph database or full GraphRAG.
+- User-defined SQL.
+- Real-time market/financial data.
+
+---
+
+## 9. Phase 14 — Delivery and personalization
+
+**Objective:** turn the dashboard into a daily intelligence product: scheduled, pushed, relevant, and honest about viewpoint diversity.
+
+**Why now:** the structured signal from Phases 12–13 makes a digest and watchlists worth sending. Scheduling also makes the app read-mostly and hostable on free infrastructure.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **14.1** | Decoupled ingestion: `pipeline.py` CLI + GitHub Actions cron (daily, off-peak), single-run lock, secrets via Actions, failure alert; app reads Supabase and starts instantly; on-load refresh kept only as fallback; health/SLO page (freshness, success, backlog, cost) | Always-fresh data without opening the app; the UI becomes deployable on free hosting | 14 consecutive successful scheduled runs; freshness <24h; app start <2s without ingestion |
+| **14.2** | Digest and alerts: daily email/Slack/webhook built from the change feed; watchlist matching (company/model/topic); "since last digest"; one-click open in Sage; unsubscribe/kill switch | Intelligence is pushed, not pulled; the reader does not need to remember the dashboard | Delivery success ≥99%; digest contains ≥1 new story/day; link-open on ≥5 of 7 days |
+| **14.3** | Personalization: explicit watchlists + implicit signals (opens, saves, 👍/👎); interest weights per theme/entity; "For you" vs "Full pulse"; user-defined themes via keyword/embedding centroids | Relevance without losing the full picture | A/B ranking shows reader preference ≥70%; theme entropy within 10% of Full pulse (no bubble collapse) |
+| **14.4** | Diversity and source quality: primary-source weighting, syndication detection, source-independence score, counterpoint retrieval for top stories | Higher signal quality and intellectual honesty; a visible "what sceptics say" surface | Counterpoint coverage on top-10 stories ≥50%; source-quality ranking improves human rating; no faithfulness regression |
+
+### Phase exit gate
+
+The scheduled pipeline has run clean for two weeks, a digest has been delivered daily, watchlists fire correctly, and the "For you" view does not collapse theme diversity.
+
+### Risks and rollback
+
+- **Scheduled jobs fail silently.** Alert on missed runs; expose freshness on the health page; keep on-load fallback.
+- **Personalization narrows the view.** Keep "Full pulse" one click away and measure theme/source entropy.
+- **Email deliverability.** Prefer a transactional provider or Slack webhook; keep the digest available in-app.
+
+### Out of scope
+
+- Multi-tenant SaaS, billing, team workspaces.
+- Mobile native apps (a responsive digest email is enough).
+- Voice/podcast generation (possible later, not in this program).
+
+---
+
+## 10. Phase 15 — Hardening and sustainability
+
+**Objective:** make the system safe to share, cheap to operate, and fast to change.
+
+**Why now:** Phases 10–14 add full text, tools, and delivery — more surface area and more sensitive data. Security and operability must catch up before any public deployment.
+
+### Deliverables
+
+| Step | Deliverable | Achieves | Step gate |
+|---|---|---|---|
+| **15.1** | Auth and RLS: Supabase Auth magic link (or a single shared password for a personal deploy); service-role key server-side only; revoke anon write grants; per-user RLS (`auth.uid() = user_id`) on conversations, feedback, and settings; secrets rotation runbook | Safe public hosting; private conversations; no anonymous writes | Security checklist passes: anon cannot INSERT/UPDATE/DELETE; cross-user reads denied; keys absent from logs and client code |
+| **15.2** | CI/CD: GitHub Actions — targeted tests on PR, full suite nightly, lint/type checks, eval smoke, migration check; PR feedback <5 min | Regressions are caught before merge | CI green on `main` for two weeks; a deliberately broken test fails the PR |
+| **15.3** | Observability, SLOs, cost: run success, freshness, judge coverage, p95 latency, cost/day; alerts on failure/quota; cost dashboard from `llm_calls` | Operations become measurable and alertable | A simulated failure triggers the alert; cost/day is reported and within budget |
+| **15.4** | Maintainability and docs: split `supabase_client.py`, `evaluator.py`, `sage_agent.py` toward <800 lines each; generated doc counts; ADR index; backup/export and a restore drill | Sustainable change velocity; documentation that does not drift | Module size targets met for the three largest files; a restore drill succeeds; a doc-consistency check passes |
+
+### Phase exit gate
+
+The security checklist passes, CI is enforcing the targeted-test rule, SLOs are live, and the three largest modules are split without behavior change (full suite green).
+
+### Risks and rollback
+
+- **Auth breaks local use.** Allow a local-only mode with a single operator; never fall back to anonymous writes.
+- **CI becomes slow.** Keep PR checks targeted; nightly owns the full suite.
+- **Refactors are risky.** Split mechanically with tests as the contract; no behavior change in the same PR.
+
+### Out of scope
+
+- SSO, team roles, audit-grade compliance.
+- Multi-region deployment.
+
+---
+
+## 11. Cross-cutting requirements
+
+These apply to every phase:
+
+- **Kill switches.** New retrieval, prompts, clustering, tools, and delivery each have a settings flag that restores the previous path.
+- **Provenance.** New artifacts (chunks, stories, entities, tool calls) carry model/version/source metadata and are mirrored into `llm_calls` where applicable.
+- **Cost.** Every phase includes a token/storage estimate; no phase ships if it exceeds the free-tier guardrails without an explicit decision.
+- **Docs.** Update this file's status, `docs/ROADMAP_HISTORY.md`, and the relevant focused doc in the same change.
+- **Tests.** Targeted tests per change; full suite only as the final pre-merge check (per `AGENTS.md`).
+- **Data hygiene.** Migration files are idempotent; backfills are resumable; no destructive migration without a verified backup.
+
+---
+
+## 12. Sequencing and decision points
+
+### 12.1 The sequence
+
+1. **Phase 10** — full text, chunks, passage citations, retrieval eval.
+2. **Phase 11** — paired gate, human calibration, citation/answerability metrics.
+3. **Phase 12** — stories, corroboration, change feed.
+4. **Phase 13** — entities, read-only tools, Sage integration.
+5. **Phase 14** — scheduled pipeline, digest, watchlists, personalization, counterpoint.
+6. **Phase 15** — auth/RLS, CI, SLOs, modularization.
+
+### 12.2 Decision points
+
+After each phase gate:
+
+- **Pass** → update docs, record the snapshot, start the next phase.
+- **Fail once** → fix inside the phase; do not proceed.
+- **Fail twice** → stop and write a short ADR in `docs/ROADMAP_HISTORY.md`: what was assumed, what the data showed, and whether to re-scope or abandon the step.
+- **Cost or latency breach** → treat as a gate failure even if quality improved.
+
+### 12.3 When to pull work forward
+
+- **Auth/RLS (15.1)** moves to the front if the app is exposed publicly before Phase 15.
+- **Passage citations (10.3)** can ship before the full 10.4 eval if it is strictly additive and behind a flag; the gate still must land before Phase 11.
+- **Scheduled pipeline (14.1)** can be pulled forward if refresh reliability becomes the top pain; it has no dependency on 12–13.
+
+---
+
+## 13. Definition of done
+
+A phase is done when:
+
+- [ ] Every numbered step has landed behind its kill switch.
+- [ ] The phase gate has a recorded verdict and snapshot (deterministic or paired eval, as specified).
+- [ ] The relevant docs are updated (`ROADMAP_V2.md`, `ROADMAP_HISTORY.md`, focused doc).
+- [ ] Targeted tests pass; full suite is green at the final pre-merge check.
+- [ ] The rollback path has been exercised once (flag flipped, behavior reverted, data intact).
+- [ ] Cost and p95 latency are recorded against the guardrails.
+
+---
+
+## 14. Non-goals
+
+- Rewriting Streamlit or moving to a SPA.
+- Adopting Mem0 / Zep / Letta as the memory layer.
+- Full GraphRAG or a graph database.
+- Adding more agent stages before the evidence and measurement layers are fixed.
+- Chasing a 1M-token context window as a substitute for retrieval.
+- Multi-tenant SaaS, billing, or team collaboration.
+- Paywalled-content extraction or scraping that violates source terms.
+
+---
+
+## 15. Immediate next actions (when implementation starts)
+
+1. **Phase 10.1 spike (½ day):** run trafilatura and readability over a 50-article stratified sample; measure extraction success, median chars, and failure modes by source.
+2. **Schema + CLI (1–2 days):** add `content_text` / `content_status` / `extractor` columns; implement `backfill_content.py`; record `summary_only` explicitly.
+3. **Seed the passage eval set (½ day):** 10 hand-labelled questions with gold passages; expand to 80–100 in 10.4.
+4. **Storage plan (½ day):** decide `halfvec` vs `vector`, chunk caps, and the 12-month storage forecast before writing embeddings.
+5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
+
+---
+
+*This file is the plan of record for Phases 10–15. When a phase lands, move its implementation notes to [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md) and keep only the forward-looking status here.*

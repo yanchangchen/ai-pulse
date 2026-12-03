@@ -4,6 +4,8 @@ This document outlines the architectural roadmap for evolving **Sage** from its 
 
 > **Structure (2026-10):** completed phases, their implementation notes, and past decisions live in [docs/ROADMAP_HISTORY.md](docs/ROADMAP_HISTORY.md). This file tracks what's ahead and why — keep it lean; record completion details in the history file as work lands.
 
+> **Successor program (2026-12-03):** cross-cutting work beyond Sage's RAG loop — evidence depth, evaluation validity, news structure, structured answers, delivery, and hardening — is tracked in [docs/ROADMAP_V2.md](docs/ROADMAP_V2.md) as Phases 10–15. This file remains the Sage-specific roadmap and its completed-phase pointer.
+
 ---
 
 ## 1. Executive Summary & Vision

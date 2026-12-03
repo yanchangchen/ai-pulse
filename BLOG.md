@@ -6,6 +6,78 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-03 — The audit: excellent instruments, thin evidence
+
+Labels: review, strategy, evals, retrieval, product
+
+**Problem**: Phase 9 closed the roadmap (0–9). The system has three-tier memory, hybrid retrieval, an opt-in multi-agent pipeline, a chat-time faithfulness judge, and a closed improvement loop. That is the right moment to ask a harder question than "what should I build next?": *what is this system actually good at, and what is it structurally unable to do?* So I re-read the README, the explainer trilogy, the phase journal, `Future.md`, `docs/SAGE.md`, and the code those documents describe — then compared the design with comparable systems: hierarchical and temporal RAG, news event clustering (GDELT / Event Registry), rerankers, LLM-judge methodology, graph retrieval, and commercial intelligence products.
+
+### What holds up
+
+Four things are genuinely strong, and the next program should protect them:
+
+1. **The evaluation culture.** Same-day controls, explicit gates, `llm_calls` audit rows, Langfuse traces, and documented "the gate caught us" stories are better than most production RAG systems. This is the project's real differentiator.
+2. **The three-tier memory.** Recent detail → daily briefs → monthly rollups is a hand-built hierarchical RAG that fits the news domain. It is not accidental complexity; it earns its keep.
+3. **Provenance and honest degradation.** Every call is recorded, every stage has a fallback, and failures are marked rather than hidden. "The checker was unavailable" is a feature.
+4. **The writing.** The explainer trilogy is clearer than most vendor documentation, and the intent — high-signal frontier intelligence for AI engineers and PMs — is coherent.
+
+### The structural ceiling: the archive is made of teasers
+
+This is the finding that should shape the next six phases.
+
+- `core/embedding.py::compose_embed_text` embeds **title + summary**, and the migration enforces **one vector per article** (`UNIQUE(article_id)`), with the embeddable text capped by `RSS_SUMMARY_MAX_CHARS = 1500`.
+- The summariser feeds the LLM **300 characters per article** (`article_summary_chars`, `core/summariser.py`).
+- Sage's Tier-1 evidence is also clipped to **300 characters** (`ARTICLE_SNIPPET_CHARS`, `core/sage_agent.py`).
+- There is **no full-text column**, **no passage chunking**, and **no reranker** anywhere in the codebase.
+
+So the archive is a very well-instrumented reader of RSS descriptions and page deks. The blog promises Tier-1 answers to *"what exactly did that Anthropic post say about X?"* — but the system only ever saw a teaser. That caps every downstream layer: retrieval recall, brief specificity, citation precision, and even the faithfulness judge, which is faithful to a 300-character snippet rather than to the source. It is also why a 24-question retrieval set scoring ~0.875 feels close to the ceiling: there is not much text to retrieve.
+
+### The measurement ceiling: a gate smaller than the noise
+
+The Phase 9 journal is candid that **same-prompt variance is 0.887–1.000** while the gate epsilon is **0.02**. A single pointwise judge run cannot distinguish a real regression from noise; the same-day control was the right instinct, but it treats the symptom. The judge is one model scoring absolute faithfulness, with no human calibration set, no repeated seeds, and no citation-level check. Research on LLM-as-judge is consistent: absolute scores are biased and unstable; **pairwise comparisons with position swapping, repeated runs, and calibration against human labels** are the reliable design.
+
+There is also a truth gap: faithfulness to a context is not truthfulness if the context itself is an LLM-generated monthly rollup. The system needs citation-level verification — does the cited passage actually support the claim? — and a way to measure refusal on unanswerable questions.
+
+### What comparable systems do differently
+
+| Capability | AI Pulse today | Comparable systems | What to borrow |
+|---|---|---|---|
+| Evidence unit | article teaser (≤1.5k chars) | passage retrieval + **contextual chunk embeddings** (Anthropic reports 35–49% fewer retrieval failures; 67% with reranking) | full text → chunks → passage citations |
+| Ranking | FTS + pgvector + RRF | hybrid → **cross-encoder rerank** → top-k | reranker over top 50 |
+| News structure | independent articles; near-duplicate demotion | GDELT / Event Registry / Techmeme: **story clusters**, source counts, timelines | stories + "what changed" |
+| Global questions | monthly rollups (good) | GraphRAG community summaries | keep rollups; **do not** jump to a full knowledge graph yet |
+| Structured questions | text retrieval only | analyst tools over curated views | counts, lists, comparisons, timelines |
+| Memory | custom three-tier archive | Mem0 / Zep / Letta | keep ours; their benchmark claims are contested and our problem is different |
+| Delivery | on-load Streamlit dashboard | daily email/Slack digest, watchlists, alerts | scheduled pipeline + push delivery |
+| Access control | public anon key with `USING (true)` RLS and write grants | per-user RLS / auth | service-role server-side; no anon writes |
+
+### What I am not going to do
+
+- **Not rewrite Streamlit.** The roadmap's own verdict stands: it is the right UI at this scale.
+- **Not adopt Mem0 / Zep / Letta.** The hard memory problem here is the archive, not per-user chat facts.
+- **Not build full GraphRAG.** Monthly rollups already solve global sensemaking; GraphRAG is expensive and often worse for simple factoid QA. An entity index first, a graph only if the index proves insufficient.
+- **Not add more agents before fixing the evidence layer.** A better label on a thin parcel is still a thin parcel.
+- **Not chase a 1M-token window.** "Lost in the middle" and cost remain real; hierarchical retrieval is the right bet.
+
+### The next program
+
+The review is now a sequenced roadmap: [docs/ROADMAP_V2.md](docs/ROADMAP_V2.md). Six phases, each independently shippable and gated:
+
+- **Phase 10 — Evidence depth**: full-text ingest, passage chunks, contextual embeddings, passage-level citations.
+- **Phase 11 — Measurement validity**: paired A/B gates, human calibration, citation and answerability metrics.
+- **Phase 12 — News structure**: story clustering, source corroboration, a "what changed since last run" feed.
+- **Phase 13 — Structured answers**: a lightweight entity index and read-only query tools for Sage.
+- **Phase 14 — Delivery**: scheduled ingestion, digest and watchlist alerts, personalization, a counterpoint panel.
+- **Phase 15 — Hardening**: auth and RLS, CI, SLOs, modularization, documentation that does not drift.
+
+The sequence is deliberate: evidence makes retrieval and generation better; trustworthy measurement makes every later change provable; stories and entities make structured answers possible; delivery turns a dashboard into a habit; hardening makes it safe to share.
+
+**Result**: nothing shipped. The audit and the plan are the deliverable. The first implementation step is Phase 10.1 — full-text acquisition behind a `content_status` flag, measured before any embedding change.
+
+*The one-sentence diagnosis: AI Pulse is an exceptionally well-instrumented intelligence system reading a press-release-sized slice of the world — fix the evidence depth, then the measurement, then the product surface around it.*
+
+---
+
 ## 2026-12-03 — Phase 9: Sage learns to hold a conversation
 Labels: sage, retrieval, evals
 
