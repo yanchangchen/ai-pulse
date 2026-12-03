@@ -126,6 +126,20 @@ This adds:
 
 If your existing `articles` table contains duplicate `(content_hash, theme_name)` rows, clean them first before backfilling `content_hash`. See the migration file for the deduplication pattern.
 
+#### Supabase migration for full-text acquisition (Phase 10.1)
+
+To store extracted article bodies (`articles.content_text`) and enable the resumable
+backlog, run `supabase_migration_article_content.sql` in the SQL editor, then drain
+the existing archive:
+
+```bash
+python backfill_content.py --limit 200   # repeat, or omit --limit to drain
+```
+
+Extraction is best-effort and polite (per-host delay, robots.txt, capped downloads).
+Without the migration the pipeline's content step is a no-op and everything else
+keeps working from `title + summary`.
+
 ### 4. Run
 
 ```bash

@@ -78,6 +78,41 @@ The sequence is deliberate: evidence makes retrieval and generation better; trus
 
 ---
 
+## 2026-12-03 — Phase 10.1: the archive gets a body
+
+Labels: pipeline, content, evals, evidence
+
+**Problem**: the audit's headline finding was that the archive is built from teasers. Embeddings use `title + summary` (≤1,500 chars), the summariser clips each article to 300 chars, and Sage's evidence does the same. "What exactly did they say?" was unanswerable by construction — not because retrieval was bad, but because the system never read the article.
+
+**What shipped**:
+
+1. **A full-text extractor** (`core/content_extractor.py`): fetch the page → trafilatura → readability fallback. Per-host delay, cached robots.txt checks, a descriptive User-Agent, a hard download cap. Statuses are explicit: `full`, `summary_only` (fetched, no body — use the RSS summary), `failed` (retry under an attempt cap), `skipped` (robots, non-HTML, invalid URL).
+2. **Storage and a resumable queue** (`supabase_migration_article_content.sql`): `content_text`, `content_status`, `content_fetched_at`, `extractor`, `content_error`, `content_attempts`; a `get_articles_for_content_backfill` RPC that returns pending rows (and retryable failures), and `v_content_status_counts` for visibility.
+3. **A backfill CLI and a spike** (`backfill_content.py`, `eval_content_extraction.py`): the CLI drains the backlog with the database as the cursor; the spike measures extraction yield by source without writing anything.
+4. **A pipeline hook**: after persistence, a bounded extraction pass runs best-effort (50/run by default). A failed fetch never fails the run. 15 targeted tests cover the status semantics, caps, URL/robots handling, and backfill orchestration.
+
+**The spike** — 200 recent articles across 31 sources:
+
+```
+198 / 200 full          (99.0%)
+median extracted body    5,494 chars   (vs the old 1,500-char cap)
+p95 fetch + extract      1,011 ms       (gate ≤ 3,000 ms)
+2 failed                 MarkTechPost HTTP 520 — retried under the attempt cap
+0 skipped · 0 robots violations
+```
+
+29 of 31 sources extracted at 100%; MarkTechPost hit two transient Cloudflare 520s (82% on the sample) — exactly the case the `failed` + `content_attempts` design exists for.
+
+**Why this matters**: the median body is ~3.7× the old embeddable cap and ~18× the 300-char prompt clip. Phase 10.2 can now chunk real passages instead of averaging a headline and a dek, and Phase 10.3 can cite the sentence that supports a claim. The extraction path is also cheap: the whole 200-article spike took 161 seconds with politeness delays.
+
+**Not done yet**: the migration still has to be applied in the Supabase SQL editor (the app has no DDL path), and the existing ~7,300-article backlog needs `python backfill_content.py`. Then 10.2 (passage chunks + contextual embeddings) starts. This is 10.1 code-complete, not Phase 10 complete.
+
+*Lesson: before improving the retrieval algorithm, check what the retriever is allowed to read. A three-minute, 200-article spike reframed the next six phases — and the answer was not a better model.*
+
+**Result**: 10.1 code-complete; extraction gate passed on the recent-first sample (99% full, 5,494 median chars, 1.0s p95). Next: apply the migration, drain the backlog, then 10.2.
+
+---
+
 ## 2026-12-03 — Phase 9: Sage learns to hold a conversation
 Labels: sage, retrieval, evals
 

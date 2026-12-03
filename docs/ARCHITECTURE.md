@@ -4,10 +4,19 @@
 
 `fetcher` → `classifier` → `summariser` → `history_manager` → (optional) `supabase_client`.
 Runs synchronously on first run or in a background daemon thread via `core/bg_refresher.py`
-(singleton `BackgroundRefresher`). After persistence, two best-effort steps run:
-article embedding (Phase 3, only when a run was saved) and the monthly-synthesis
+(singleton `BackgroundRefresher`). After persistence, three best-effort steps run:
+article embedding (Phase 3, only when a run was saved), **full-text acquisition**
+(Phase 10.1 — `core/content_extractor.py`, on every run, bounded by
+`content_backfill_limit`; stores the extracted body on `articles.content_text`
+and marks `summary_only` / `failed` / `skipped` honestly), and the monthly-synthesis
 due-check (Phase 6.1, on **every** pipeline run — month rollover must not be
-skipped when no new articles arrived). Neither can fail the run.
+skipped when no new articles arrived). None can fail the run.
+
+Phase 10.1 also ships `backfill_content.py` (resumable backlog drain) and
+`eval_content_extraction.py` (per-source extraction-yield spike). Extraction is
+polite by default: per-host delay, robots.txt checks, capped downloads. Consumers
+should read `COALESCE(content_text, summary)` so pre-extraction and
+`summary_only` rows keep working.
 
 ## Classification Modes
 

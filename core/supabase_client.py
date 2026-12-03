@@ -288,6 +288,114 @@ class SupabaseManager:
             logger.error(f"Failed to save articles for {theme_name}: {e}")
             return None
 
+    # ------------------------------------------------------------------
+    # Phase 10.1 — full-text acquisition
+    # ------------------------------------------------------------------
+
+    def get_articles_for_content_backfill(
+        self,
+        limit: int = 100,
+        source_filter: Optional[str] = None,
+        include_failed: bool = False,
+        max_attempts: int = 3,
+    ) -> List[Dict]:
+        """Return pending (and optionally retryable failed) content rows.
+
+        Primary path is the ``get_articles_for_content_backfill`` RPC; a
+        table-select fallback keeps deployments that have not applied the
+        migration from crashing (it returns nothing if the columns are
+        missing).  Rows are normalised to the RPC's key names.
+        """
+        if not self.available:
+            return []
+        try:
+            response = self.client.rpc(
+                "get_articles_for_content_backfill",
+                {
+                    "limit_count": int(limit),
+                    "p_source": source_filter,
+                    "include_failed": bool(include_failed),
+                    "max_attempts": int(max_attempts),
+                },
+            ).execute()
+            return response.data or []
+        except Exception as e:
+            logger.debug("Content backfill RPC unavailable (%s); trying table select", e)
+
+        try:
+            statuses = ["pending", "failed"] if include_failed else ["pending"]
+            query = self.client.table("articles").select(
+                "id,link,summary,source_name,published_at,"
+                "content_status,content_attempts"
+            ).in_("content_status", statuses)
+            if source_filter:
+                query = query.eq("source_name", source_filter)
+            response = query.order("published_at", desc=True).limit(int(limit)).execute()
+
+            rows: List[Dict] = []
+            for row in response.data or []:
+                attempts = int(row.get("content_attempts") or 0)
+                if row.get("content_status") == "failed" and attempts >= max_attempts:
+                    continue
+                rows.append({
+                    "article_id": row.get("id"),
+                    "link": row.get("link") or "",
+                    "summary": row.get("summary") or "",
+                    "source_name": row.get("source_name") or "",
+                    "published_at": row.get("published_at"),
+                    "content_status": row.get("content_status") or "pending",
+                    "content_attempts": attempts,
+                })
+            return rows
+        except Exception as e:
+            logger.debug("Content backfill table fallback unavailable: %s", e)
+            return []
+
+    def update_article_content(
+        self,
+        article_id: str,
+        content_text: Optional[str],
+        content_status: str,
+        extractor: str = "none",
+        content_error: str = "",
+        attempts: Optional[int] = None,
+    ) -> bool:
+        """Persist one extraction result.  Returns True on a written row."""
+        if not self.available or not article_id:
+            return False
+        try:
+            payload = {
+                "content_text": content_text,
+                "content_status": content_status,
+                "content_fetched_at": datetime.now(timezone.utc).isoformat(),
+                "extractor": extractor,
+                "content_error": (content_error or "")[:500],
+            }
+            if attempts is not None:
+                payload["content_attempts"] = int(attempts)
+            response = self.client.table("articles") \
+                .update(payload) \
+                .eq("id", article_id) \
+                .execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.error(f"Failed to update content for article {article_id}: {e}")
+            return False
+
+    def get_content_status_counts(self) -> Dict[str, int]:
+        """Return {content_status: article_count}; {} when unavailable."""
+        if not self.available:
+            return {}
+        try:
+            response = self.client.table("v_content_status_counts").select("*").execute()
+            return {
+                str(row.get("content_status")): int(row.get("article_count") or 0)
+                for row in response.data or []
+            }
+        except Exception as e:
+            logger.debug("Content status counts unavailable: %s", e)
+            return {}
+
     def get_processed_hashes(self, theme_name: str) -> set:
         """Return the set of content hashes already summarised for a theme."""
         if not self.available:

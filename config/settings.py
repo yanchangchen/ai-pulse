@@ -85,6 +85,14 @@ def _get_secret(key: str, default: str = "") -> str:
     return default
 
 
+def _get_secret_bool(key: str, default: bool) -> bool:
+    """Boolean variant of :func:`_get_secret` (accepts 0/false/no/off)."""
+    raw = _get_secret(key, "").strip().lower()
+    if not raw:
+        return default
+    return raw not in {"0", "false", "no", "off"}
+
+
 # ---------------------------------------------------------------------------
 # Qwen Cloud configuration (OpenAI-compatible endpoint)
 # ---------------------------------------------------------------------------
@@ -183,6 +191,28 @@ FETCH_WORKERS: int = 8
 RSS_FETCH_TIMEOUT: int = 10
 RSS_FETCH_RETRIES: int = 2
 RSS_SUMMARY_MAX_CHARS: int = int(_get_secret("RSS_SUMMARY_MAX_CHARS", "1500"))
+
+# ---------------------------------------------------------------------------
+# Full-text acquisition (Phase 10.1 — evidence depth)
+# ---------------------------------------------------------------------------
+# The archive has always embedded and prompted on title + RSS summary only.
+# This step fetches the article page, extracts the body with trafilatura
+# (readability fallback), and stores it on `articles.content_text`.  Every
+# knob is env/secrets-overridable, and extraction is best-effort: a failed
+# fetch must never fail an ingestion run.
+CONTENT_EXTRACTION_ENABLED: bool = _get_secret_bool("CONTENT_EXTRACTION_ENABLED", True)
+CONTENT_FETCH_TIMEOUT: float = float(_get_secret("CONTENT_FETCH_TIMEOUT", "15"))
+CONTENT_MIN_CHARS: int = int(_get_secret("CONTENT_MIN_CHARS", "400"))
+CONTENT_MAX_CHARS: int = int(_get_secret("CONTENT_MAX_CHARS", "200000"))
+CONTENT_MAX_HTML_BYTES: int = int(_get_secret("CONTENT_MAX_HTML_BYTES", "2000000"))
+CONTENT_PER_HOST_DELAY: float = float(_get_secret("CONTENT_PER_HOST_DELAY", "1.0"))
+CONTENT_RESPECT_ROBOTS: bool = _get_secret_bool("CONTENT_RESPECT_ROBOTS", True)
+CONTENT_BACKFILL_LIMIT: int = int(_get_secret("CONTENT_BACKFILL_LIMIT", "50"))
+CONTENT_MAX_ATTEMPTS: int = int(_get_secret("CONTENT_MAX_ATTEMPTS", "3"))
+CONTENT_USER_AGENT: str = _get_secret(
+    "CONTENT_USER_AGENT",
+    "Mozilla/5.0 (compatible; AIPulse/1.0; +https://github.com/yanchangchen/ai-pulse)",
+)
 
 # ---------------------------------------------------------------------------
 # Weekly quality evaluation
@@ -538,6 +568,33 @@ def get_embedding_settings() -> dict:
     custom = load_custom_settings()
     merged = dict(_EMBEDDING_DEFAULTS)
     for key in _EMBEDDING_DEFAULTS:
+        if key in custom:
+            merged[key] = custom[key]
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# Full-text acquisition (Phase 10.1 — evidence depth)
+# ---------------------------------------------------------------------------
+_CONTENT_DEFAULTS = {
+    "content_extraction_enabled": CONTENT_EXTRACTION_ENABLED,
+    "content_fetch_timeout": CONTENT_FETCH_TIMEOUT,
+    "content_min_chars": CONTENT_MIN_CHARS,
+    "content_max_chars": CONTENT_MAX_CHARS,
+    "content_max_html_bytes": CONTENT_MAX_HTML_BYTES,
+    "content_per_host_delay": CONTENT_PER_HOST_DELAY,
+    "content_respect_robots": CONTENT_RESPECT_ROBOTS,
+    "content_backfill_limit": CONTENT_BACKFILL_LIMIT,
+    "content_max_attempts": CONTENT_MAX_ATTEMPTS,
+    "content_user_agent": CONTENT_USER_AGENT,
+}
+
+
+def get_content_settings() -> dict:
+    """Return full-text acquisition settings, merging custom_settings.json."""
+    custom = load_custom_settings()
+    merged = dict(_CONTENT_DEFAULTS)
+    for key in _CONTENT_DEFAULTS:
         if key in custom:
             merged[key] = custom[key]
     return merged

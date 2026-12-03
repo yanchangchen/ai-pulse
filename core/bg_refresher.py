@@ -196,6 +196,25 @@ class BackgroundRefresher:
                     except Exception as cache_err:
                         logger.debug("BG Pipeline: Failed to clear streamlit cache (expected if run outside main thread): %s", cache_err)
 
+            # 4.6 Full-text acquisition (Phase 10.1) — best-effort: fetch the
+            # article body for pending rows so later phases can embed and
+            # ground on real text. A failed fetch must never fail the run.
+            try:
+                from config.settings import get_content_settings
+                from core.content_extractor import extract_unfetched_articles
+                content_limit = int(
+                    get_content_settings().get("content_backfill_limit", 50)
+                )
+                fetched = extract_unfetched_articles(
+                    limit=content_limit, progress=cls.update_progress
+                )
+                if fetched:
+                    cls.update_progress(
+                        f"[CONTENT] Processed full-text acquisition for {fetched} article(s)"
+                    )
+            except Exception as content_err:
+                logger.warning("Full-text acquisition failed: %s", content_err)
+
             # 5. Monthly rollups (Phase 6.1) — best-effort Tier-3 synthesis.
             # Runs even when no new articles were persisted: month rollover
             # and the biweekly current-month refresh must not be skipped.

@@ -105,6 +105,17 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 
 **Why now:** every later phase inherits this ceiling. Better retrieval, better citations, better judges, and better briefs all require real article text.
 
+> **Status (2026-12-03):** 10.1 implemented — `core/content_extractor.py`,
+> `backfill_content.py`, `eval_content_extraction.py`, the pipeline hook, 15
+> tests, and migration `supabase_migration_article_content.sql`. Extraction gate
+> sample on **200 recent articles across 31 sources: 198/200 full (99.0%),
+> median 5,494 chars, p95 1,011 ms, 2 failed (HTTP 520 — retried under the
+> attempt cap), 0 skipped, 0 robots violations.** The sample is recent-first,
+> not stratified; a stratified re-run is optional before 10.2. Remaining for
+> 10.1: apply the migration in the Supabase SQL editor, then run
+> `python backfill_content.py` to drain the existing 7,333-article backlog.
+> 10.2–10.4 are not started.
+
 ### Deliverables
 
 | Step | Deliverable | Achieves | Step gate |
