@@ -14,7 +14,32 @@ Labels: pipeline, supabase, reliability
 
 **What happened**: migration applied; the backfill ran as a background job and completed after **16.3 hours: 7,400 articles attempted — 6,890 full, 112 summary_only, 398 failed**. Roughly 7.9 seconds per article, dominated by the politeness delays (per-host spacing, cached robots checks) that were non-negotiable by design. One DB write was lost mid-run to a transient Windows socket error; the very next run picked that single row up and wrote it — the "resumability is the database, not a cursor file" claim, validated in production without any recovery code being written.
 
-**The "transient 520" hypothesis failed.** The spike had written off MarkTechPost's HTTP 520s as transient Cloudflare errors. A scoped retry of exactly those rows (305, attempts 1→2, leaving the 403/404/429 rows' budget untouched) recovered only **84 of 305 (27.5%)** — and ran at ~1.1 s/article, right at the per-host throttle. At steady crawl volume the 520s look like origin behaviour, not bad luck. **Final coverage: 6,974 full (94.2%) · 112 summary_only (1.5%) · 314 failed (4.2%) · pending 0**, with the failure taxonomy now recorded per row (`http_520` × 221, `http_403` × 56, `http_404` × 20, `http_429` × 11, `request_error` × 6).
+The whole run is one queue, and the database is its cursor:
+
+```
+get_articles_for_content_backfill(page)
+      │  pending ∪ retryable failed (attempts < 3) — newest first
+      ▼
+extract_article(url)
+      │  robots check → per-host delay → fetch → trafilatura
+      │  (readability fallback)
+      ├──► full          body ≥ 400 chars
+      ├──► summary_only  page fetched, no body → use the RSS summary
+      ├──► failed        network/HTTP error → attempts += 1
+      └──► skipped       robots / non-HTML / bad URL — terminal
+      ▼
+update_article_content(status, attempts)
+      │  a successful write removes the row from the next page
+      └── write fails ──► row stays in the queue ──► next run retries it
+
+7,400 attempted
+ ├─ 6,974 full          94.2%  body text stored
+ ├─   112 summary_only   1.5%  teaser via COALESCE(content_text, summary)
+ └─   314 failed         4.2%  http_520 × 221 · http_403 × 56
+                               http_404 × 20 · http_429 × 11 · request_error × 6
+```
+
+**The "transient 520" hypothesis failed.** The spike had written off MarkTechPost's HTTP 520s as transient Cloudflare errors. A scoped retry of exactly those rows (305, attempts 1→2, leaving the 403/404/429 rows' budget untouched) recovered only **84 of 305 (27.5%)** — and ran at ~1.1 s/article, right at the per-host throttle (the drain's 7.9 s/article paid robots checks across every host; the retry was one host, warm cache). At steady crawl volume the 520s look like origin behaviour, not bad luck. **Final coverage: 6,974 full (94.2%) · 112 summary_only (1.5%) · 314 failed (4.2%) · pending 0**, with the failure taxonomy now recorded per row (`http_520` × 221, `http_403` × 56, `http_404` × 20, `http_429` × 11, `request_error` × 6).
 
 **Why this matters**: the evidence layer Phase 10 exists to build now has a floor — **95.8% of the archive carries usable text** (full body or RSS summary via `COALESCE(content_text, summary)`), against 0% before. And draining the backlog surfaced the two design constraints 10.2 would have walked into blind: no sentence splitter ships with trafilatura 2.x (the chunker will carry its own, dependency-free), and the Cloudflare embedding route caps input at 512 tokens — so chunks will store full text but embed *prefix + head*, with 10.4's passage-recall eval as the check that the compromise holds.
 
@@ -49,6 +74,16 @@ This is the finding that should shape the next six phases.
 - There is **no full-text column**, **no passage chunking**, and **no reranker** anywhere in the codebase.
 
 So the archive is a very well-instrumented reader of RSS descriptions and page deks. The blog promises Tier-1 answers to *"what exactly did that Anthropic post say about X?"* — but the system only ever saw a teaser. That caps every downstream layer: retrieval recall, brief specificity, citation precision, and even the faithfulness judge, which is faithful to a 300-character snippet rather than to the source. It is also why a 24-question retrieval set scoring ~0.875 feels close to the ceiling: there is not much text to retrieve.
+
+How much of each published article the system could see before Phase 10:
+
+```
+published body    █████████████████████████      median ~8,000 chars (measured 10.1)
+RSS summary       █████                          ≤1,500 chars  → embedded (title + summary)
+summariser input  █                              300 chars     → daily briefs
+Sage Tier-1       █                              300 chars     → answers + citations
+full text in DB   —  column did not exist  —     "what exactly did they say?" unanswerable
+```
 
 ### The measurement ceiling: a gate smaller than the noise
 
@@ -121,6 +156,20 @@ p95 fetch + extract      1,011 ms       (gate ≤ 3,000 ms)
 
 29 of 31 sources extracted at 100%; MarkTechPost hit two transient Cloudflare 520s (82% on the sample) — exactly the case the `failed` + `content_attempts` design exists for.
 
+Every article moves through one explicit state machine, and the state is the storage:
+
+```
+pending ──► fetch
+   │           ├─ robots / non-HTML / bad URL ──► skipped (terminal)
+   │           ├─ network or HTTP error ────────► failed (attempts + 1)
+   │           └─ page fetched
+   │                 ├─ trafilatura ≥ 400 chars ──► full (extractor=trafilatura)
+   │                 ├─ readability ≥ 400 chars ──► full (extractor=readability)
+   │                 └─ no body ──────────────────► summary_only (terminal)
+   │
+   └── failed rows are retried while attempts < 3; at the cap they are terminal
+```
+
 **Why this matters**: the median body is ~3.7× the old embeddable cap and ~18× the 300-char prompt clip. Phase 10.2 can now chunk real passages instead of averaging a headline and a dek, and Phase 10.3 can cite the sentence that supports a claim. The extraction path is also cheap: the whole 200-article spike took 161 seconds with politeness delays.
 
 **Not done yet**: the migration still has to be applied in the Supabase SQL editor (the app has no DDL path), and the existing ~7,300-article backlog needs `python backfill_content.py`. Then 10.2 (passage chunks + contextual embeddings) starts. This is 10.1 code-complete, not Phase 10 complete.
@@ -128,6 +177,8 @@ p95 fetch + extract      1,011 ms       (gate ≤ 3,000 ms)
 *Lesson: before improving the retrieval algorithm, check what the retriever is allowed to read. A three-minute, 200-article spike reframed the next six phases — and the answer was not a better model.*
 
 **Result**: 10.1 code-complete; extraction gate passed on the recent-first sample (99% full, 5,494 median chars, 1.0s p95). Next: apply the migration, drain the backlog, then 10.2.
+
+*→ Closed 2026-12-04 in the entry above: migration applied, backlog drained to 94.2% full.*
 
 ---
 
