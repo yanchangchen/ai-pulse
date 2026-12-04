@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. Nothing in this document is implemented yet.
+**Status:** planned 2026-12-03. **10.1 landed and closed 2026-12-04**; 10.2 in design; 10.3+ not started.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
 
@@ -105,16 +105,21 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 
 **Why now:** every later phase inherits this ceiling. Better retrieval, better citations, better judges, and better briefs all require real article text.
 
-> **Status (2026-12-03):** 10.1 implemented — `core/content_extractor.py`,
-> `backfill_content.py`, `eval_content_extraction.py`, the pipeline hook, 15
-> tests, and migration `supabase_migration_article_content.sql`. Extraction gate
-> sample on **200 recent articles across 31 sources: 198/200 full (99.0%),
-> median 5,494 chars, p95 1,011 ms, 2 failed (HTTP 520 — retried under the
-> attempt cap), 0 skipped, 0 robots violations.** The sample is recent-first,
-> not stratified; a stratified re-run is optional before 10.2. Remaining for
-> 10.1: apply the migration in the Supabase SQL editor, then run
-> `python backfill_content.py` to drain the existing 7,333-article backlog.
-> 10.2–10.4 are not started.
+> **Status (2026-12-04): 10.1 CLOSED.** Migration applied in the SQL editor;
+> backlog drained via `python backfill_content.py` — **7,400 articles in 16.3 h:
+> 6,974 full (94.2%), 112 summary_only (1.5%), 314 failed (4.2%), pending 0**
+> (one transient DB-write loss self-repaired on the next run — resumable queue
+> validated). A scoped retry of the 305 `http_520` rows recovered only 84
+> (27.5%) — the 520s are persistent origin behaviour at crawl volume, not
+> transient; remaining taxonomy: http_520 × 221, http_403 × 56, http_404 × 20,
+> http_429 × 11, request_error × 6. Gate context: the 200-article spike showed
+> 99.0% full, median 5,494 chars, p95 1,011 ms, 0 robots violations.
+> Implementation notes: [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+> **10.2 in design.** Two constraints found during recon: trafilatura 2.x ships
+> no usable sentence splitter (the chunker carries its own, dependency-free),
+> and the live Cloudflare embedding route caps input at **512 tokens per text**
+> — chunks store full text but embed `context_prefix + head`, which 10.4's
+> passage-recall gate must confirm. 10.3–10.4 not started.
 
 ### Deliverables
 

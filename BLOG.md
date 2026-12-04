@@ -6,6 +6,24 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-04 — Phase 10.1 closes: the 7,400-article drain
+
+Labels: pipeline, content, evidence
+
+**Problem**: the 10.1 code landed yesterday with the spike gate passed (99% extraction on 200 recent articles), but the archive itself was still unconverted — the migration had to be applied in the Supabase SQL editor (the app has no DDL path), and the existing backlog needed `python backfill_content.py` to run for real, across every source, for hours.
+
+**What happened**: migration applied; the backfill ran as a background job and completed after **16.3 hours: 7,400 articles attempted — 6,890 full, 112 summary_only, 398 failed**. Roughly 7.9 seconds per article, dominated by the politeness delays (per-host spacing, cached robots checks) that were non-negotiable by design. One DB write was lost mid-run to a transient Windows socket error; the very next run picked that single row up and wrote it — the "resumability is the database, not a cursor file" claim, validated in production without any recovery code being written.
+
+**The "transient 520" hypothesis failed.** The spike had written off MarkTechPost's HTTP 520s as transient Cloudflare errors. A scoped retry of exactly those rows (305, attempts 1→2, leaving the 403/404/429 rows' budget untouched) recovered only **84 of 305 (27.5%)** — and ran at ~1.1 s/article, right at the per-host throttle. At steady crawl volume the 520s look like origin behaviour, not bad luck. **Final coverage: 6,974 full (94.2%) · 112 summary_only (1.5%) · 314 failed (4.2%) · pending 0**, with the failure taxonomy now recorded per row (`http_520` × 221, `http_403` × 56, `http_404` × 20, `http_429` × 11, `request_error` × 6).
+
+**Why this matters**: the evidence layer Phase 10 exists to build now has a floor — **95.8% of the archive carries usable text** (full body or RSS summary via `COALESCE(content_text, summary)`), against 0% before. And draining the backlog surfaced the two design constraints 10.2 would have walked into blind: no sentence splitter ships with trafilatura 2.x (the chunker will carry its own, dependency-free), and the Cloudflare embedding route caps input at 512 tokens — so chunks will store full text but embed *prefix + head*, with 10.4's passage-recall eval as the check that the compromise holds.
+
+*Lesson: "transient" is a status you earn by retrying, not one you assign from a sample. The attempt cap made that test nearly free — and the queue's resumability meant the only write lost in 7,400 was repaired by doing nothing but re-running.*
+
+**Result**: Phase 10.1 CLOSED. The archive is no longer made of teasers. Next: 10.2 — passage chunks with contextual embeddings.
+
+---
+
 ## 2026-12-03 — The audit: excellent instruments, thin evidence
 
 Labels: review, strategy, evals, retrieval, product

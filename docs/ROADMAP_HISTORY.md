@@ -686,6 +686,36 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
 
 ---
 
+## Phase 10.1 — Full-text article acquisition *(CLOSED 2026-12-04)*
+
+- **Landed** (commit 562c2fe): `core/content_extractor.py`
+  (trafilatura primary → readability fallback; cached robots.txt checks,
+  per-host throttle, capped download; statuses `pending / full /
+  summary_only / failed / skipped` with `content_attempts` cap);
+  `supabase_migration_article_content.sql` (`articles.content_*` columns,
+  `get_articles_for_content_backfill` RPC, `v_content_status_counts`);
+  `backfill_content.py` (resumable CLI — the database is the cursor);
+  `eval_content_extraction.py` (spike, writes nothing); best-effort
+  `bg_refresher` step 4.6; 15 targeted tests in `test_content_extractor.py`.
+- **Spike gate (2026-12-03):** 200 recent articles × 31 sources — 198 full
+  (99.0%), median 5,494 chars, p95 1,011 ms, 0 skipped, 0 robots violations.
+- **Backfill drain (2026-12-04):** 7,400 articles attempted in ~16.3 h
+  (~7.9 s/article, politeness-dominated). Mid-run one DB write was lost to a
+  transient `WinError 10054`; the next run self-repaired it (resumability by
+  DB checkpoint, no recovery code). Ended cleanly at pending 0.
+- **520 retry:** scoped one-off retry of the 305 `http_520` rows (attempts
+  1→2, 403/404/429 budget untouched) recovered 84 (27.5%) in 326 s. Verdict:
+  MarkTechPost 520s are persistent origin behaviour at crawl volume, not
+  transient. Rows stay `failed` under the cap.
+- **Final coverage:** full 6,974 (94.2%) · summary_only 112 (1.5%) · failed
+  314 (4.2%) — http_520 × 221, http_403 × 56, http_404 × 20, http_429 × 11,
+  request_error × 6. Consumers read `COALESCE(content_text, summary)`.
+- **Feeds 10.2:** no sentence splitter ships with trafilatura 2.x → chunker
+  carries its own; Cloudflare embedding route caps at 512 tokens/text →
+  chunks store full text but embed `context_prefix + head` (~1,500 chars).
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.
