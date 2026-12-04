@@ -8,7 +8,7 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ## 2026-12-04 — Phase 10.1 closes: the 7,400-article drain
 
-Labels: pipeline, content, evidence
+Labels: pipeline, supabase, reliability
 
 **Problem**: the 10.1 code landed yesterday with the spike gate passed (99% extraction on 200 recent articles), but the archive itself was still unconverted — the migration had to be applied in the Supabase SQL editor (the app has no DDL path), and the existing backlog needed `python backfill_content.py` to run for real, across every source, for hours.
 
@@ -26,7 +26,7 @@ Labels: pipeline, content, evidence
 
 ## 2026-12-03 — The audit: excellent instruments, thin evidence
 
-Labels: review, strategy, evals, retrieval, product
+Labels: evals, retrieval, explainer
 
 **Problem**: Phase 9 closed the roadmap (0–9). The system has three-tier memory, hybrid retrieval, an opt-in multi-agent pipeline, a chat-time faithfulness judge, and a closed improvement loop. That is the right moment to ask a harder question than "what should I build next?": *what is this system actually good at, and what is it structurally unable to do?* So I re-read the README, the explainer trilogy, the phase journal, `Future.md`, `docs/SAGE.md`, and the code those documents describe — then compared the design with comparable systems: hierarchical and temporal RAG, news event clustering (GDELT / Event Registry), rerankers, LLM-judge methodology, graph retrieval, and commercial intelligence products.
 
@@ -98,7 +98,7 @@ The sequence is deliberate: evidence makes retrieval and generation better; trus
 
 ## 2026-12-03 — Phase 10.1: the archive gets a body
 
-Labels: pipeline, content, evals, evidence
+Labels: pipeline, supabase, evals
 
 **Problem**: the audit's headline finding was that the archive is built from teasers. Embeddings use `title + summary` (≤1,500 chars), the summariser clips each article to 300 chars, and Sage's evidence does the same. "What exactly did they say?" was unanswerable by construction — not because retrieval was bad, but because the system never read the article.
 

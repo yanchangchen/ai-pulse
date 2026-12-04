@@ -215,6 +215,37 @@ CONTENT_USER_AGENT: str = _get_secret(
 )
 
 # ---------------------------------------------------------------------------
+# Passage chunks (Phase 10.2 — evidence depth)
+# ---------------------------------------------------------------------------
+# content_text is sliced into sentence-boundary passage chunks so retrieval
+# and citations can ground on the exact paragraph, not the teaser average.
+# Sizes are in tokens (≈3 chars/token heuristic); token_count is the stored
+# estimate.  Chunks embed prefix + head (chunk_embed_max_chars) because the
+# live Cloudflare route caps input at 512 tokens per text.
+CHUNKING_ENABLED: bool = _get_secret_bool("CHUNKING_ENABLED", True)
+CHUNK_EMBEDDING_ENABLED: bool = _get_secret_bool("CHUNK_EMBEDDING_ENABLED", True)
+CHUNK_MIN_TOKENS: int = int(_get_secret("CHUNK_MIN_TOKENS", "400"))
+CHUNK_MAX_TOKENS: int = int(_get_secret("CHUNK_MAX_TOKENS", "800"))
+CHUNK_OVERLAP_RATIO: float = float(_get_secret("CHUNK_OVERLAP_RATIO", "0.12"))
+CHUNK_MAX_PER_ARTICLE: int = int(_get_secret("CHUNK_MAX_PER_ARTICLE", "20"))
+CHUNK_CHARS_PER_TOKEN: float = float(_get_secret("CHUNK_CHARS_PER_TOKEN", "3.0"))
+CHUNK_CONTEXT_PREFIX_MAX_CHARS: int = int(_get_secret("CHUNK_CONTEXT_PREFIX_MAX_CHARS", "300"))
+CHUNK_EMBED_MAX_CHARS: int = int(_get_secret("CHUNK_EMBED_MAX_CHARS", "1500"))
+CHUNK_BACKFILL_LIMIT: int = int(_get_secret("CHUNK_BACKFILL_LIMIT", "25"))
+# Phase 10.2 storage-gate policy: news aggregators (~40% of ingest, heavily
+# syndicated, low passage-citation value) keep only their article-level teaser
+# vector; primary/engineering sources get full passage depth.  Override in
+# config/custom_settings.json (list) or comma-separated env value.
+CHUNK_SKIP_SOURCES: list = [
+    s.strip()
+    for s in _get_secret(
+        "CHUNK_SKIP_SOURCES",
+        "The Verge AI,Wired AI,TechCrunch AI,MIT Technology Review AI,The New Stack",
+    ).split(",")
+    if s.strip()
+]
+
+# ---------------------------------------------------------------------------
 # Weekly quality evaluation
 # ---------------------------------------------------------------------------
 # Default threshold (0..1).  The Quality Evaluation page exposes a slider that
@@ -595,6 +626,34 @@ def get_content_settings() -> dict:
     custom = load_custom_settings()
     merged = dict(_CONTENT_DEFAULTS)
     for key in _CONTENT_DEFAULTS:
+        if key in custom:
+            merged[key] = custom[key]
+    return merged
+
+
+# ---------------------------------------------------------------------------
+# Passage chunks (Phase 10.2 — evidence depth)
+# ---------------------------------------------------------------------------
+_CHUNK_DEFAULTS = {
+    "chunking_enabled": CHUNKING_ENABLED,
+    "chunk_embedding_enabled": CHUNK_EMBEDDING_ENABLED,
+    "chunk_min_tokens": CHUNK_MIN_TOKENS,
+    "chunk_max_tokens": CHUNK_MAX_TOKENS,
+    "chunk_overlap_ratio": CHUNK_OVERLAP_RATIO,
+    "chunk_max_per_article": CHUNK_MAX_PER_ARTICLE,
+    "chunk_chars_per_token": CHUNK_CHARS_PER_TOKEN,
+    "chunk_context_prefix_max_chars": CHUNK_CONTEXT_PREFIX_MAX_CHARS,
+    "chunk_embed_max_chars": CHUNK_EMBED_MAX_CHARS,
+    "chunk_backfill_limit": CHUNK_BACKFILL_LIMIT,
+    "chunk_skip_sources": CHUNK_SKIP_SOURCES,
+}
+
+
+def get_chunk_settings() -> dict:
+    """Return passage-chunk settings, merging custom_settings.json."""
+    custom = load_custom_settings()
+    merged = dict(_CHUNK_DEFAULTS)
+    for key in _CHUNK_DEFAULTS:
         if key in custom:
             merged[key] = custom[key]
     return merged

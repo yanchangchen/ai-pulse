@@ -215,6 +215,37 @@ class BackgroundRefresher:
             except Exception as content_err:
                 logger.warning("Full-text acquisition failed: %s", content_err)
 
+            # 4.7 Passage chunks (Phase 10.2) — best-effort: slice stored full
+            # text into sentence-boundary chunks and embed them, so Phase
+            # 10.3 can ground retrieval on real passages. Either step
+            # failing must never fail the run.
+            try:
+                from config.settings import get_chunk_settings
+                from core.chunker import chunk_unchunked_articles
+                chunk_settings = get_chunk_settings()
+                if chunk_settings.get("chunking_enabled", True):
+                    chunked = chunk_unchunked_articles(
+                        limit=int(chunk_settings.get("chunk_backfill_limit", 25)),
+                        progress=cls.update_progress,
+                    )
+                    if chunked.get("chunks"):
+                        cls.update_progress(
+                            f"[CHUNK] Chunked {chunked['articles']} article(s) "
+                            f"into {chunked['chunks']} passage chunk(s)"
+                        )
+            except Exception as chunk_err:
+                logger.warning("Passage chunking failed: %s", chunk_err)
+            try:
+                from core.embedding import embed_unembedded_chunks
+                chunk_embedded = embed_unembedded_chunks(limit=100)
+                if chunk_embedded:
+                    cls.update_progress(
+                        f"[CHUNK] Embedded {chunk_embedded} passage chunk(s) "
+                        "into article_chunks"
+                    )
+            except Exception as chunk_embed_err:
+                logger.warning("Passage chunk embedding failed: %s", chunk_embed_err)
+
             # 5. Monthly rollups (Phase 6.1) — best-effort Tier-3 synthesis.
             # Runs even when no new articles were persisted: month rollover
             # and the biweekly current-month refresh must not be skipped.

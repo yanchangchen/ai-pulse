@@ -115,11 +115,26 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > http_429 × 11, request_error × 6. Gate context: the 200-article spike showed
 > 99.0% full, median 5,494 chars, p95 1,011 ms, 0 robots violations.
 > Implementation notes: [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
-> **10.2 in design.** Two constraints found during recon: trafilatura 2.x ships
-> no usable sentence splitter (the chunker carries its own, dependency-free),
-> and the live Cloudflare embedding route caps input at **512 tokens per text**
-> — chunks store full text but embed `context_prefix + head`, which 10.4's
-> passage-recall gate must confirm. 10.3–10.4 not started.
+> **10.2 CODE LANDED 2026-12-04 (migration apply + drain pending).**
+> Recon constraints honoured: trafilatura 2.x ships no usable sentence
+> splitter (the chunker carries its own, dependency-free regex splitter), and
+> the live Cloudflare route caps input at **512 tokens per text** — chunks
+> store full text but embed `context_prefix + head` (recomputed at embed
+> time; no `embed_text` column), which 10.4's passage-recall gate must
+> confirm costs no recall. `core/chunker.py` (400–800 tokens, 12%
+> sentence-boundary overlap, ≤20/article, context-prefix v1 with
+> nearest-heading heuristic), `supabase_migration_article_chunks.sql`
+> (`halfvec(768)` + HNSW + `run_date`; resumable backlog RPCs;
+> `v_chunk_backlog`), `backfill_chunks.py`, ingest hook 4.7, 32 tests.
+> Real-data smoke (300 newest `full` articles): **4.11 chunks/article, median
+> 773 tokens, 0 empty, 0 overlong, 0 offset mismatches, 100% overlap.**
+> **Storage-gate decision (2026-12-04, user-approved): source tiering.**
+> `CHUNK_SKIP_SOURCES` = The Verge AI, Wired AI, TechCrunch AI, MIT
+> Technology Review AI, The New Stack (~35% of a 45/day ingest — syndication-
+> heavy news keeps teaser vectors; engineering/primary sources get passage
+> depth), applied server-side in the backlog RPC. Projection ~250–330MB over
+> 12 months vs the ≤300MB gate; re-measure with `pg_table_size` after the
+> first live chunk drain before 10.3. 10.3–10.4 not started.
 
 ### Deliverables
 

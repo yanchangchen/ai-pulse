@@ -396,6 +396,137 @@ class SupabaseManager:
             logger.debug("Content status counts unavailable: %s", e)
             return {}
 
+    # -----------------------------------------------------------------------
+    # Phase 10.2 — passage chunks (article_chunks)
+    # -----------------------------------------------------------------------
+
+    def get_articles_for_chunk_backfill(
+        self,
+        limit: int = 25,
+        source_filter: Optional[str] = None,
+        skip_sources: Optional[List[str]] = None,
+    ) -> List[Dict]:
+        """Full-text articles that have no chunks yet (resumable backlog).
+
+        Backed by the ``get_articles_for_chunk_backfill`` RPC — an article
+        drops out the moment its chunks land, so both the ingest step and
+        the backfill CLI drain the same set.  ``skip_sources`` implements
+        the Phase 10.2 storage-gate source tiering server-side.  Returns
+        ``[]`` (never raises) when unavailable, pre-migration, or empty.
+        """
+        if not self.available:
+            return []
+        try:
+            response = self.client.rpc(
+                "get_articles_for_chunk_backfill",
+                {
+                    "limit_count": int(limit),
+                    "p_source": source_filter,
+                    "p_skip_sources": list(skip_sources) if skip_sources else None,
+                },
+            ).execute()
+            rows = []
+            for r in response.data or []:
+                if not r.get("article_id") or not r.get("content_text"):
+                    continue
+                r["run_date"] = str(r.get("run_date") or "")
+                r["published_at"] = str(r.get("published_at") or "")
+                rows.append(r)
+            return rows
+        except Exception as e:
+            logger.warning(f"get_articles_for_chunk_backfill RPC failed: {e}")
+            return []
+
+    def insert_article_chunks(self, rows: List[Dict]) -> bool:
+        """Upsert chunk rows (best-effort, never raises).
+
+        ``UNIQUE(article_id, chunk_index)`` makes a re-chunk replace each
+        passage in place instead of appending duplicates — the write is
+        idempotent, mirroring ``insert_article_embeddings``.
+        """
+        if not self.available or not rows:
+            return False
+        last_error = None
+        for attempt in range(2):
+            try:
+                self.client.table("article_chunks").upsert(
+                    rows, on_conflict="article_id,chunk_index"
+                ).execute()
+                return True
+            except Exception as e:
+                last_error = e
+                if attempt == 0:
+                    time.sleep(1.0)
+        logger.warning(f"Failed to upsert article chunks: {last_error}")
+        return False
+
+    def get_unembedded_chunks(self, limit: int = 50) -> List[Dict]:
+        """Chunks whose ``embedding`` is still NULL (the embed backlog)."""
+        if not self.available:
+            return []
+        try:
+            response = self.client.rpc(
+                "get_unembedded_chunks", {"limit_count": int(limit)}
+            ).execute()
+            return [r for r in (response.data or []) if r.get("id")]
+        except Exception as e:
+            logger.warning(f"get_unembedded_chunks RPC failed: {e}")
+            return []
+
+    def update_chunk_embedding(
+        self, chunk_id: str, embedding: List[float], embedding_model: str
+    ) -> bool:
+        """Write one chunk's vector in place (pure PATCH; row already exists)."""
+        if not self.available or not chunk_id or not embedding:
+            return False
+        try:
+            response = self.client.table("article_chunks").update({
+                "embedding": embedding,
+                "embedding_model": embedding_model,
+                "embedded_at": datetime.now(timezone.utc).isoformat(),
+            }).eq("id", chunk_id).execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.error(f"Failed to embed chunk {chunk_id}: {e}")
+            return False
+
+    def get_chunks_for_reembedding(
+        self, limit: int = 200, offset: int = 0, exclude_model: Optional[str] = None
+    ) -> List[Dict]:
+        """Existing chunk rows for a forced re-embed (model migration).
+
+        Mirrors ``get_articles_for_reembedding``: carries the columns the
+        embed string is derived from (``context_prefix`` + ``text`` —
+        ``compose_chunk_embed_text`` reproduces the original input) and
+        excludes rows already written by ``exclude_model``, making the
+        re-embed idempotent and resumable page by page.
+        """
+        if not self.available:
+            return []
+        try:
+            query = self.client.table("article_chunks").select(
+                "id, run_date, context_prefix, text"
+            )
+            if exclude_model:
+                query = query.neq("embedding_model", exclude_model)
+            response = query.order("id").range(offset, offset + limit - 1).execute()
+            return [r for r in (response.data or []) if (r.get("text") or "").strip()]
+        except Exception as e:
+            logger.warning(f"Chunk re-embed query failed: {e}")
+            return []
+
+    def get_chunk_backlog_stats(self) -> Dict[str, int]:
+        """Row from ``v_chunk_backlog``; {} when unavailable/pre-migration."""
+        if not self.available:
+            return {}
+        try:
+            response = self.client.table("v_chunk_backlog").select("*").limit(1).execute()
+            row = (response.data or [{}])[0]
+            return {k: (0 if v is None else int(float(v))) for k, v in row.items()}
+        except Exception as e:
+            logger.debug("Chunk backlog stats unavailable: %s", e)
+            return {}
+
     def get_processed_hashes(self, theme_name: str) -> set:
         """Return the set of content hashes already summarised for a theme."""
         if not self.available:

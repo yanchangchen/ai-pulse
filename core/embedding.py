@@ -329,3 +329,206 @@ def backfill_embeddings(
         if sleep > 0:
             time.sleep(sleep)
     return total
+
+
+# ---------------------------------------------------------------------------
+# Phase 10.2 — passage chunk embeddings
+# ---------------------------------------------------------------------------
+
+def embed_unembedded_chunks(
+    limit: int = 50,
+    manager=None,
+) -> int:
+    """Embed up to ``limit`` article_chunks rows whose vector is still NULL.
+
+    Mirrors ``embed_unembedded_articles``: same gateway route (so chunks and
+    article teasers live in one comparable 768-dim model space), same
+    all-or-nothing-per-batch contract, same best-effort degradation.  The
+    embedded string is the stored ``embed_text`` (context prefix + chunk
+    head) — the exact string is kept on the row so re-embeds reproduce it.
+    Never raises; returns the count of chunks written.
+    """
+    from config.settings import get_chunk_settings, get_embedding_settings
+
+    settings = get_embedding_settings()
+    if not settings.get("embedding_enabled", True):
+        return 0
+    chunk_settings = get_chunk_settings()
+    if not chunk_settings.get("chunking_enabled", True):
+        return 0
+    if not chunk_settings.get("chunk_embedding_enabled", True):
+        return 0
+    if not _gateway_ready():
+        return 0
+
+    if manager is None:
+        try:
+            from core.supabase_client import get_supabase_manager
+
+            m = get_supabase_manager()
+            manager = m if m and m.is_available() else None
+        except Exception as e:
+            logger.debug("Chunk embedding skipped (no Supabase manager): %s", e)
+            manager = None
+    if manager is None:
+        return 0
+
+    rows = manager.get_unembedded_chunks(limit=max(1, int(limit))) or []
+    if not rows:
+        return 0
+
+    from core.chunker import compose_chunk_embed_text
+
+    embed_max = int(chunk_settings.get("chunk_embed_max_chars", 1500))
+    batch_size = int(settings.get("embedding_batch_size", 50))
+    dimensions = int(settings.get("embedding_dimensions", 768))
+    preferred = _preferred_embedding_model(settings.get("embedding_model"))
+
+    embedded = 0
+    for i in range(0, len(rows), batch_size):
+        batch = rows[i:i + batch_size]
+        # The embedded string is derived, never stored (storage gate) —
+        # compose_chunk_embed_text(prefix, text, cap) is the single source.
+        texts = [
+            compose_chunk_embed_text(
+                row.get("context_prefix") or "", row.get("text") or "", embed_max
+            )
+            for row in batch
+        ]
+        vectors, model = embed_texts(
+            texts, dimensions=dimensions, preferred_model=preferred
+        )
+        if not vectors:
+            continue
+        model_name = model or settings.get("embedding_model") or "unknown"
+        for row, vector in zip(batch, vectors):
+            if manager.update_chunk_embedding(row["id"], vector, model_name):
+                embedded += 1
+
+    logger.info("Embedded %d passage chunk(s) this pass", embedded)
+    return embedded
+
+
+def backfill_chunk_embeddings(
+    total_limit: int = 0,
+    batch_size: Optional[int] = None,
+    between_batches_sleep: Optional[float] = None,
+    manager=None,
+) -> int:
+    """Drain the unembedded-chunk backlog until empty (or ``total_limit``)."""
+    from config.settings import get_embedding_settings
+
+    settings = get_embedding_settings()
+    batch = batch_size or int(settings.get("embedding_batch_size", 50))
+    sleep = (
+        between_batches_sleep
+        if between_batches_sleep is not None
+        else float(settings.get("embedding_backfill_sleep", 0.5))
+    )
+    total = 0
+    while True:
+        remaining = (total_limit - total) if total_limit else batch
+        if remaining <= 0:
+            break
+        n = embed_unembedded_chunks(limit=min(remaining, batch), manager=manager)
+        total += n
+        if n == 0:
+            break
+        if total_limit and total >= total_limit:
+            break
+        if sleep > 0:
+            time.sleep(sleep)
+    return total
+
+
+def reembed_chunks(
+    total_limit: int = 0,
+    batch_size: Optional[int] = None,
+    between_batches_sleep: Optional[float] = None,
+    manager=None,
+) -> int:
+    """Re-embed existing ``article_chunks`` rows with the routed provider.
+
+    The migration-window companion for chunks: reads each row's stored
+    ``embed_text`` and overwrites the vector in place, skipping rows already
+    written by the target model — so a rerun resumes instead of restarting
+    (identical semantics to ``reembed_articles``).  Never raises.
+    """
+    from config.settings import (
+        get_chunk_settings,
+        get_embedding_settings,
+        EMBEDDING_PROVIDER,
+        EMBEDDING_ROUTE_MODEL,
+        GEMINI_EMBEDDING_MODEL,
+    )
+
+    settings = get_embedding_settings()
+    if not settings.get("embedding_enabled", True):
+        return 0
+    chunk_settings = get_chunk_settings()
+    if not chunk_settings.get("chunking_enabled", True):
+        return 0
+    if not _gateway_ready():
+        return 0
+
+    if manager is None:
+        try:
+            from core.supabase_client import get_supabase_manager
+
+            m = get_supabase_manager()
+            manager = m if m and m.is_available() else None
+        except Exception as e:
+            logger.debug("Chunk re-embed skipped (no Supabase manager): %s", e)
+            manager = None
+    if manager is None:
+        return 0
+
+    batch = batch_size or int(settings.get("embedding_batch_size", 50))
+    dimensions = int(settings.get("embedding_dimensions", 768))
+    sleep = (
+        between_batches_sleep
+        if between_batches_sleep is not None
+        else float(settings.get("embedding_backfill_sleep", 0.5))
+    )
+    preferred = _preferred_embedding_model(settings.get("embedding_model"))
+    target_model = EMBEDDING_ROUTE_MODEL.get(EMBEDDING_PROVIDER, GEMINI_EMBEDDING_MODEL)
+
+    total = 0
+    while True:
+        remaining = (total_limit - total) if total_limit else batch
+        if remaining <= 0:
+            break
+        rows = manager.get_chunks_for_reembedding(
+            limit=min(batch, remaining), offset=0, exclude_model=target_model
+        ) or []
+        if not rows:
+            break
+        from core.chunker import compose_chunk_embed_text
+
+        embed_max = int(chunk_settings.get("chunk_embed_max_chars", 1500))
+        texts = [
+            compose_chunk_embed_text(
+                r.get("context_prefix") or "", r.get("text") or "", embed_max
+            )
+            for r in rows
+        ]
+        vectors, model = embed_texts(
+            texts, dimensions=dimensions, preferred_model=preferred
+        )
+        if not vectors:
+            break
+        model_name = model or settings.get("embedding_model") or "unknown"
+        wrote = 0
+        for row, vector in zip(rows, vectors):
+            if manager.update_chunk_embedding(row["id"], vector, model_name):
+                wrote += 1
+        total += wrote
+        if wrote == 0:
+            break
+        if total_limit and total >= total_limit:
+            break
+        if sleep > 0:
+            time.sleep(sleep)
+
+    logger.info("Re-embedded %d passage chunk(s) this pass", total)
+    return total
