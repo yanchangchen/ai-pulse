@@ -132,9 +132,18 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > `CHUNK_SKIP_SOURCES` = The Verge AI, Wired AI, TechCrunch AI, MIT
 > Technology Review AI, The New Stack (~35% of a 45/day ingest — syndication-
 > heavy news keeps teaser vectors; engineering/primary sources get passage
-> depth), applied server-side in the backlog RPC. Projection ~250–330MB over
-> 12 months vs the ≤300MB gate; re-measure with `pg_table_size` after the
-> first live chunk drain before 10.3. 10.3–10.4 not started.
+> depth), applied server-side in the backlog RPC. **Measured (2026-12-04,
+> 25,837 chunks, chunk phase complete): 77MB total before full embedding —
+> heap 44MB + TOAST 19MB + indexes 14MB (14MB ≈ the HNSW indexed over only
+> the first 5.2k embedded rows, ≈2KB per embedded row).** With the full HNSW
+> the 12-month projection is ≈420MB — **over the gate** — so, user-approved,
+> **the HNSW index is deferred**: 10.3 uses exact-ranked scans (perfect
+> recall, ~10–20ms at <50k rows, well inside p95 ≤3s); re-add an index when
+> rows >~150k or retrieval p95 >300ms, preferring binary quantization +
+> rerank. Projection without the index: ≈270MB at 12 months ✓ gate met.
+> Embedding drain is 5,235/25,837 — paused on Cloudflare's daily free-tier
+> quota (429; resumable daily via `python backfill_chunks.py --embed-only`,
+> ~4–5k chunks/day). 10.3–10.4 not started.
 
 ### Deliverables
 

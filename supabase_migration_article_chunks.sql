@@ -56,8 +56,17 @@ COMMENT ON TABLE article_chunks IS
 COMMENT ON COLUMN article_chunks.start_char IS
     'Offset into articles.content_text; text === content_text[start_char:end_char].';
 
-CREATE INDEX IF NOT EXISTS idx_article_chunks_embedding_hnsw
-    ON article_chunks USING hnsw (embedding halfvec_cosine_ops);
+-- HNSW deferred (2026-12-04 storage-gate decision, user-approved): the
+-- measured index cost is ~2KB per embedded row; at the current tiered
+-- ingest rate (≈31 chunked articles/day) that alone projected ≈420MB over
+-- 12 months against a ≤300MB gate.  Phase 10.3 retrieval therefore uses
+-- exact-ranked scans (`ORDER BY embedding <=> query LIMIT k`) — perfect
+-- recall, ~10-20ms at <50k rows, well inside the p95 ≤3s budget.
+-- ENABLE (re-add) when rows exceed ~150k or the measured retrieval p95
+-- crosses 300ms — prefer binary_quantize(...)::bit(768) + halfvec rerank
+-- over a full-precision index at that point.  Do not enable blind.
+DROP INDEX IF EXISTS idx_article_chunks_embedding_hnsw;
+
 CREATE INDEX IF NOT EXISTS idx_article_chunks_run_date
     ON article_chunks (run_date);
 CREATE INDEX IF NOT EXISTS idx_article_chunks_article_id
