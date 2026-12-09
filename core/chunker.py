@@ -336,6 +336,12 @@ def build_chunks(article: Dict, settings: Optional[Dict] = None) -> Dict:
             break
         if cur and (e - cur[0][0]) / cpt > max_t:
             flush()
+            # The carried-over tail can itself be a large hard-split piece;
+            # drop its oldest sentences until the new segment fits, or the
+            # next chunk would start already over the cap (found in the
+            # 2026-12 drain: 19 rows at up to 1,147 tokens / cap 800).
+            while cur and (e - cur[0][0]) / cpt > max_t:
+                cur.pop(0)
         cur.append((s, e))
     if not truncated:
         if cur and len(groups) < max_chunks:
@@ -349,6 +355,13 @@ def build_chunks(article: Dict, settings: Optional[Dict] = None) -> Dict:
         if (b1 - a0) / cpt <= max_t:
             groups[-2] = (a0, b1)
             groups.pop()
+
+    # Unconditional invariant: no chunk may exceed max_tokens.  Word-boundary
+    # cuts keep the exact-slice property, so this cannot corrupt citations.
+    enforced: List[Tuple[int, int]] = []
+    for a0, a1 in groups:
+        enforced.extend(_split_oversize([(a0, a1)], content, max_t, cpt))
+    groups = enforced
 
     records: List[Dict] = []
     for g0, g1 in groups:

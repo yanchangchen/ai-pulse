@@ -141,6 +141,43 @@ def test_oversize_sentence_hard_splits_at_words():
         assert c["text"] == c["text"].strip()
 
 
+def test_overlap_carryover_never_starts_an_overcap_chunk():
+    """Regression (2026-12 drain): a hard-split piece as the overlap tail
+    combined with the next segment produced chunks up to 1,147 tokens against
+    an 800 cap.  Every chunk must respect the cap unconditionally."""
+    # A 5-char sentence, then a 1,560-char run-on that hard-splits into
+    # ~595/600/370-char pieces.  The tiny sentence + first piece fill one
+    # chunk exactly; the old code then carried the 595-char piece into the
+    # next chunk and appended the 600-char piece unchecked (1,195 chars).
+    content = "Aaaa. " + ("lorem " * 260)
+    built = ck.build_chunks(_article(content), SETTINGS)
+    assert len(built["chunks"]) > 1
+    for c in built["chunks"]:
+        assert c["token_count"] <= SETTINGS["chunk_max_tokens"]
+        assert content[c["start_char"]:c["end_char"]] == c["text"]
+
+
+def test_all_chunks_respect_cap_on_mixed_content():
+    """Property check: cap + exact slices across mixed synthetic shapes."""
+    import random
+    random.seed(7)
+    for _ in range(5):
+        parts = []
+        for _ in range(random.randint(5, 40)):
+            kind = random.random()
+            if kind < 0.6:
+                parts.append(_sentence(random.randint(1, 999)))
+            elif kind < 0.8:
+                parts.append("Section Heading")
+            else:
+                parts.append("x" * random.randint(50, 900))  # no spaces, no terminator
+        content = "\n".join(parts)
+        built = ck.build_chunks(_article(content), SETTINGS)
+        for c in built["chunks"]:
+            assert 0 < c["token_count"] <= SETTINGS["chunk_max_tokens"]
+            assert content[c["start_char"]:c["end_char"]] == c["text"]
+
+
 def test_heading_extends_prefix_of_later_chunks():
     content = _body(6) + "\nKey Results\n" + _body(12)
     built = ck.build_chunks(_article(content), SETTINGS)
