@@ -15,7 +15,8 @@ The first load triggers a background ingestion. Subsequent loads restore from `h
 ## ✨ Key Features
 
 - **Multi-model AI gateway** — task-typed LLM calls routed across Qwen Cloud and Gemini with fallback chains, health tracking, context-fit checks, per-request timeouts, and a hard wall-clock deadline bounding each fallback chain. [Architecture details →](docs/ARCHITECTURE.md#routing-policies)
-- **Dense article embeddings** — 768-dim vectors in Supabase pgvector with per-article model provenance. This deployment runs Cloudflare Workers AI (`@cf/baai/bge-base-en-v1.5`, full index, retrieval Recall@10 = 0.917); fresh installs default to Gemini until switched via `EMBEDDING_PROVIDER`. [Embedding providers →](docs/EMBEDDING_PROVIDERS.md)
+- **Dense article embeddings** — 768-dim vectors in Supabase pgvector with per-article model provenance. This deployment runs Cloudflare Workers AI (`@cf/baai/bge-base-en-v1.5`, full index; Recall@10 was 0.917 on the curated set at migration time, and Phase 5's same-day hybrid/dense control measured 0.875 after archive growth); fresh installs default to Gemini until switched via `EMBEDDING_PROVIDER`. [Embedding providers →](docs/EMBEDDING_PROVIDERS.md)
+- **Evidence depth (Phases 10.1–10.2)** — the archive now stores the actual article text (95.8% of articles carry a full body or their own summary, up from teasers) and slices it into **26,465 passage chunks** with contextual embeddings, so retrieval can target a paragraph rather than an article's average meaning. Passage-level citations land in 10.3. [Roadmap →](docs/ROADMAP_V2.md)
 - **Deterministic classification** — 4-pass waterfall (keywords → TF-IDF → optional LLM → heuristic). The LLM gate can be disabled entirely once keyword coverage matures. [Modes explained →](docs/ARCHITECTURE.md#classification-modes)
 - **Self-improving keywords** — after each run, missing keywords are heuristically extracted from LLM/heuristic articles and auto-applied if they appear in 3+ articles. [How it works →](docs/ARCHITECTURE.md#self-improving-keywords)
 - **Non-LLM fallback** — LexRank + Luhn extractive engine produces 5-section briefs in <50ms, zero tokens, 100% faithful.
@@ -44,6 +45,8 @@ Sage answers questions about months of AI news without reading it all at questio
 ```
 
 The tier-aware assembly was eval-gated: faithfulness **0.925 → 0.975** while context cost per covered month dropped **80%** and archive reach extended from ~2 to 6–7 months.
+
+**Phase 10.2 adds a passage layer under Tier 1.** Articles with usable full text are chunked into 26,465 sentence-boundary passages (400–800 tokens, 12% overlap, each with a title/source/date/theme prefix) and embedded individually. Retrieval still uses the article-level vectors until Phase 10.3 switches Sage to passage-level evidence and citations.
 
 **New to AI/data engineering?** Read the diagram-heavy tour: [BLOG.md → "How Sage remembers: from news feeds to cited answers"](BLOG.md). Deeper references: [Architecture](docs/ARCHITECTURE.md) · [Supabase schema](docs/SUPABASE.md) · [Roadmap](Future.md).
 
@@ -140,6 +143,22 @@ Extraction is best-effort and polite (per-host delay, robots.txt, capped downloa
 Without the migration the pipeline's content step is a no-op and everything else
 keeps working from `title + summary`.
 
+#### Supabase migration for passage chunks (Phase 10.2)
+
+To slice the full text into passage chunks with embeddings, run
+`supabase_migration_article_chunks.sql` in the SQL editor, then:
+
+```bash
+python backfill_chunks.py --limit 200   # repeat, or omit --limit to drain
+```
+
+The command chunks articles first, then embeds the new passages (both phases resume
+from the database). The embedding quota is the practical limit: Cloudflare's free
+tier allows roughly 5–6k passage embeddings/day, so a large archive drains over
+several runs — re-running is safe. Passages store full text and exact offsets; only
+the embed input is capped. Source tiering via `chunk_skip_sources` keeps
+syndication-heavy outlets on article-level vectors to protect the storage budget.
+
 ### 4. Run
 
 ```bash
@@ -158,10 +177,11 @@ streamlit run app.py
 | 5 | Memory Wiki | 📖 Memory Timeline (run cards, coverage, 🗓️ monthly rollups), ⚖️ Compare Runs |
 | 6 | Trend Analytics | Cross-run thematic momentum and theme drilldown |
 | 7 | Quality Evaluation | 7 automated run metrics + chat-time Sage faithfulness, with in-app remediation |
-| 8 | Feedback & Roadmap | Feature requests, bug reports, public roadmap |
+| 8 | Feedback & Feature Requests | Feature requests, bug reports, status tracker |
 | 9 | Eval Sets | Browsable registry of git-tracked eval question sets (`eval_sets/*.json`) with latest run scores + gate verdicts |
 | 10 | Dev Blog | Searchable, label-filterable rendering of the `BLOG.md` engineering journal |
 | 11 | **Sage** 🔮 | The conversational research analyst: persistent conversations, research scope, **🔬 deep-research toggle** (Scout → Analyst → Fact-Checker), pipeline-detail expander |
+| 12 | **Product Roadmap** 🗺️ | Aggregated product-language roadmap across both programs (Phases 0–9 shipped, 10–15 in progress): what we've built, what's next, and how each phase was verified |
 
 ## 🎯 The 8 Strategic Themes
 
@@ -177,7 +197,7 @@ streamlit run app.py
 ## 🧪 Tests
 
 ```bash
-python -m pytest tests/                    # full suite: 738 tests (final check only)
+python -m pytest tests/                    # full suite: 1,042 tests (final check only)
 python -m pytest tests/test_summariser.py  # targeted: prefer during iteration (<0.5s)
 python -m pytest -m integration tests/     # opt-in: real LLM + Supabase wiring
 ```
@@ -194,13 +214,13 @@ not pytest tests.
 | [Architecture](docs/ARCHITECTURE.md) | Classification modes, 4-pass waterfall, system diagrams, gateway internals, routing policies, summarizer pipeline, quota, memory, caching |
 | [Quality Evaluation](docs/QUALITY_EVALUATION.md) | Judge metrics table (7 run metrics + chat-time Sage faithfulness), page-7 execution model (checkpointing, judge model selector), in-app + auto remediation |
 | [Sage](docs/SAGE.md) | **The focused Sage & Memory Wiki reference**: page map, fast path, deep-research pipeline stages + degradation, tracing, conversations, knobs, eval gates, extension guide |
-| [Pages](docs/PAGES.md) | Per-page reference for all 11 pages and app.py |
-| [Configuration](docs/CONFIGURATION.md) | Secrets/env resolution, settings constants, custom_settings/custom_keywords, gateway tunables |
-| [Supabase](docs/SUPABASE.md) | Schema, migrations, RLS, app_settings KV store, test isolation |
-| [Embedding Providers](docs/EMBEDDING_PROVIDERS.md) | Live Cloudflare Workers AI pipeline, provider options (Gemini code default, Jina, self-deployed Render), adapter/re-embed runbook, closed metrics-watch results |
-| [Roadmap v2](docs/ROADMAP_V2.md) | **The next program (Phases 10–15)**: evidence depth → measurement validity → story clustering → structured answers → delivery → hardening, with deliverables, gates, and sequencing |
+| [Pages](docs/PAGES.md) | Per-page reference for all 12 pages and app.py |
+| [Configuration](docs/CONFIGURATION.md) | Secrets/env resolution, settings constants, custom_settings/custom_keywords, gateway tunables, content-extraction and passage-chunk knobs |
+| [Supabase](docs/SUPABASE.md) | Schema, migrations (incl. full text + passage chunks), RLS, app_settings KV store, test isolation |
+| [Embedding Providers](docs/EMBEDDING_PROVIDERS.md) | Live Cloudflare Workers AI pipeline, provider options (Gemini code default, Jina, self-deployed Render), adapter/re-embed runbook, passage-chunk embeddings + quota, closed metrics-watch results |
+| [Roadmap v2](docs/ROADMAP_V2.md) | **The next program (Phases 10–15)**: evidence depth → measurement validity → story clustering → structured answers → delivery → hardening, with deliverables, gates, and sequencing. The aggregated product-language view of both programs is the in-app **🗺️ Product Roadmap** page |
 | [Future.md](Future.md) | Standing Sage RAG roadmap: hybrid retrieval, temporal awareness, hierarchical memory, multi-agent synthesis, improvement loop |
-| [Roadmap History](docs/ROADMAP_HISTORY.md) | Implementation notes for every completed phase (0–7) |
+| [Roadmap History](docs/ROADMAP_HISTORY.md) | Implementation notes for every completed phase (0–9, 10.1–10.2) |
 | [BLOG.md](BLOG.md) | Engineering lessons learned, dated entries grouped by 2-week blocks |
 
 ## 📈 Performance & Monitoring

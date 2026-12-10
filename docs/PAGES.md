@@ -118,10 +118,12 @@ empty state pointing at the chat tab and the required migration.
 → Full execution model (EvaluationRunner, checkpointing, pause/resume, Judge Model
 selector, keyword suggestions): [docs/QUALITY_EVALUATION.md](QUALITY_EVALUATION.md).
 
-## `pages/8_Feedback_&_Roadmap.py`
+## `pages/8_Feedback_&_Roadmap.py` — Feedback & Feature Requests
 
 Feature requests / bug reports / UX ideas persisted to the `user_feedback` table, plus SDD
-writing prompts. Phase 8.3 adds a **🔮 Sage reply ratings** section: 👍/👎 counts and
+writing prompts and a status tracker. A page link at the top points to the aggregated
+**🗺️ Product Roadmap** page (page 12), which owns the product plan; this page owns
+user-submitted requests. Phase 8.3 adds a **🔮 Sage reply ratings** section: 👍/👎 counts and
 recent ratings with corrections from `sage_reply_feedback` (the human signal feeding
 Sage's exemplar corpus).
 
@@ -197,6 +199,3 @@ reader-visible outcome and how it was verified. It is the orientation layer over
 `Future.md` and `docs/ROADMAP_V2.md`, which remain the engineering plans of record.
 Statuses are pinned by `tests/test_product_roadmap.py`; update the data module when a
 phase or sub-step closes.
-
-`pages/8_Feedback_&_Roadmap.py` is now titled **Feedback & Feature Requests** in the
-UI (same file) to distinguish user submissions from the product roadmap.

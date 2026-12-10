@@ -17,7 +17,7 @@ Your ai-pulse application now supports **cloud persistence to Supabase**. This m
 
 **Important:** File-based persistence (local `history.json` and `memory.md`) continues to work as a fallback. Supabase is optional and gracefully degrades if unavailable.
 
-> **Developer reference:** the current full schema, the ordered migration list, RLS, and the `app_settings` KV store are documented in [docs/SUPABASE.md](docs/SUPABASE.md). Since the original integration, Supabase has grown well beyond run persistence: Sage conversations and article FTS retrieval, the `llm_calls` observability log, Sage faithfulness evaluations, pgvector article embeddings (Cloudflare Workers AI), the processed-article ledger, and the Phase 4.3 `times_seen` fair-drain counter all live there.
+> **Developer reference:** the current full schema, the ordered migration list, RLS, and the `app_settings` KV store are documented in [docs/SUPABASE.md](docs/SUPABASE.md). Since the original integration, Supabase has grown well beyond run persistence: Sage conversations and article FTS retrieval, the `llm_calls` observability log, Sage faithfulness evaluations, pgvector article embeddings (Cloudflare Workers AI), monthly macro syntheses, **article full text + passage chunks (Phases 10.1–10.2)**, the processed-article ledger, and the Phase 4.3 `times_seen` fair-drain counter all live there.
 
 ---
 
@@ -62,7 +62,7 @@ SUPABASE_KEY = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ### Create the Feedback Table
 
-The Feedback & Roadmap page uses a table added by a separate migration:
+The Feedback page uses a table added by a separate migration:
 
 1. In the Supabase SQL Editor, create a new query.
 2. Copy the entire contents of `supabase_migration_user_feedback.sql` from this repository.
@@ -72,7 +72,7 @@ This creates the `user_feedback` table, indexes, and Row Level Security policies
 
 ### Apply the remaining migrations
 
-The base schema is only the starting point. Apply the `supabase_migration_*.sql` files in the repository root, roughly in the order listed in [docs/SUPABASE.md — Migrations](docs/SUPABASE.md#migrations): dedup, keywords, quality metrics, provenance, user feedback, backfill articles, app settings, `llm_calls`, article FTS, Sage evaluations, article embeddings (pgvector), and `times_seen`. Each migration is idempotent and safe to re-run; features whose migration is missing degrade gracefully (e.g. the `times_seen` counter falls back to local JSON).
+The base schema is only the starting point. Apply the `supabase_migration_*.sql` files in the repository root, roughly in the order listed in [docs/SUPABASE.md — Migrations](docs/SUPABASE.md#migrations): dedup, keywords, quality metrics, provenance, user feedback, backfill articles, app settings, `llm_calls`, article FTS, Sage evaluations, article embeddings (pgvector), `times_seen`, hybrid retrieval, monthly syntheses, Sage evaluation mode, Sage reply feedback, **article content (Phase 10.1 full text)**, and **article chunks (Phase 10.2 passages)**. Each migration is idempotent and safe to re-run; features whose migration is missing degrade gracefully (e.g. the `times_seen` counter falls back to local JSON, and the content/chunk ingest steps become no-ops). After the two evidence migrations, drain the backlog with `python backfill_content.py` and then `python backfill_chunks.py` (both resume from the database).
 
 **What this creates:**
 - `trend_runs` table: Each ai-pulse execution
@@ -149,7 +149,7 @@ Every time ai-pulse completes a run, the following is saved to Supabase:
 | Data | Saved To |
 |------|----------|
 | Run timestamp & date | `trend_runs` |
-| Theme summaries (7 themes) | `theme_summaries` |
+| Theme summaries (8 themes) | `theme_summaries` |
 | All articles with classifications | `articles` |
 | Sync status & timestamps | `sync_metadata` |
 
@@ -230,7 +230,7 @@ for summary in history:
 
 ### "Could not find the table 'public.user_feedback' in the schema cache"
 
-**Problem:** The Feedback & Roadmap page is enabled, but the `user_feedback` migration has not been applied to the configured Supabase project.
+**Problem:** The Feedback page is enabled, but the `user_feedback` migration has not been applied to the configured Supabase project.
 
 **Solution:** Run `supabase_migration_user_feedback.sql` in the Supabase SQL Editor. Then refresh the app. If the table is visible in **Table Editor** but the error persists, run this SQL to refresh PostgREST's schema cache:
 

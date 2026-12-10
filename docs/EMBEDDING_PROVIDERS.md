@@ -10,6 +10,12 @@
 > 2026-11-27** (no Option C trigger); the retrieval re-gate on the curated 24-question set
 > (`eval_sets/retrieval_hit_rate.json`) scored **Recall@10 = 0.917** — now the Phase 5 baseline.
 
+> **Passage embeddings (2026-12-10, Phase 10.2).** The same route now also embeds passage
+> chunks: **26,465 chunks over 4,909 articles**, 100% `@cf/baai/bge-base-en-v1.5`, backlog 0.
+> Chunk vectors live in `article_chunks.embedding halfvec(768)`; the embedded string is derived
+> (prefix + head, ≤1,500 chars) because of Cloudflare's 512-token-per-text cap. See
+> [Passage-chunk embeddings](#passage-chunk-embeddings-phase-102) below.
+
 Moving embeddings off Google is a *provider* change, not a model-quality change: the
 pipeline, storage, and retrieval RPCs stay the same as long as the replacement emits
 **768-dimensional** vectors. Two free hosted open-model providers (Cloudflare, Jina) and a
@@ -89,6 +95,35 @@ Key files:
 | Storage | `supabase_migration_article_embeddings.sql` (`article_embeddings`, `match_article_embeddings`) |
 | Manual backfill | `backfill_embeddings.py` |
 | Ingest hook | `core/bg_refresher.py` (after persistence, best-effort) |
+
+### Passage-chunk embeddings (Phase 10.2)
+
+Article text is also embedded at passage granularity (Phase 10.2). The path is
+the same gateway `EMBEDDING` route and the same model/vector space — there is
+still no cross-model fallback:
+
+```
+backfill_chunks.py / ingest hook 4.7
+  └─ core.embedding.embed_unembedded_chunks()
+       ├─ SupabaseManager.get_unembedded_chunks()      # DB is the checkpoint
+       ├─ compose_chunk_embed_text(prefix, text, CHUNK_EMBED_MAX_CHARS)
+       ├─ embed_texts(batch)                           # same EMBEDDING route
+       └─ insert chunk embeddings                      # article_chunks.embedding halfvec(768)
+```
+
+- **Input is derived, not stored.** `compose_chunk_embed_text` = context prefix
+  + the head of the passage, capped at `chunk_embed_max_chars` (1,500 chars ≈
+  500 tokens) because Cloudflare accepts at most **512 tokens per text**. The
+  full passage text is stored and is what retrieval/citations will use.
+- **Storage.** `article_chunks.embedding` is `halfvec(768)`; there is no HNSW
+  index yet (storage gate), so Phase 10.3 retrieval uses exact-ranked scans.
+- **Quota (observed).** ~2.5–2.9M input tokens/day — roughly 5–6k chunks. The
+  one-time 25k+ passage drain ran over six days on a two-hourly resumable
+  top-up; steady-state ingest uses ~3% of the daily allowance.
+- **Commands.** `python backfill_chunks.py --embed-only` (chunk rows already
+  exist), `--reembed` (force a model refresh), `--include-all-sources` (ignore
+  `chunk_skip_sources`). The ingest pass is bounded by `chunk_backfill_limit`
+  (25 articles/run) and can never fail a run.
 
 ### Hard constraints for any replacement
 

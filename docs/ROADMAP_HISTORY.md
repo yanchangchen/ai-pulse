@@ -1,9 +1,10 @@
-# Roadmap History — Completed Phases & Decisions (Sage RAG)
+# Roadmap History — Completed Phases & Decisions
 
 Implementation record for work that has already landed, moved out of `Future.md` to keep the
 roadmap lean. Entries are preserved verbatim from the roadmap at completion time — they record
 *what shipped, how, and the gotchas discovered along the way*, so future phases can build on
-them without re-deriving. Pending work lives in [Future.md](../Future.md).
+them without re-deriving. Pending work lives in [Future.md](../Future.md) (Sage RAG) and
+[docs/ROADMAP_V2.md](ROADMAP_V2.md) (Phases 10–15).
 
 ---
 

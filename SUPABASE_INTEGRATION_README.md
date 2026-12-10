@@ -70,7 +70,7 @@ save_run_to_history() called
     ├─→ Save to memory.md ✅ (local file)
     └─→ _save_to_supabase() called
         ├─→ Create trend_runs record
-        ├─→ Create theme_summaries records (7 themes)
+        ├─→ Create theme_summaries records (8 themes)
         ├─→ Create articles records (all articles)
         └─→ Update sync_metadata
 ```
@@ -92,7 +92,7 @@ If Supabase is unavailable:
 | `articles` | Individual articles | run_id, theme_name, title, summary, source_name, link |
 | `sync_metadata` | Sync tracking | key (last_sync_time, last_run_id, sync_status), value |
 
-These are the **core** tables from `supabase_schema.sql`. The `supabase_migration_*.sql` files add the rest of the live schema (keyword suggestions, quality evaluations, provenance columns, user feedback, app settings, `llm_calls`, Sage conversations/evaluations, article FTS, pgvector embeddings, processed-article ledger, `times_seen`) — full list and ordering in [docs/SUPABASE.md](docs/SUPABASE.md#migrations).
+These are the **core** tables from `supabase_schema.sql`. The `supabase_migration_*.sql` files add the rest of the live schema (keyword suggestions, quality evaluations, provenance columns, user feedback, app settings, `llm_calls`, Sage conversations/evaluations, article FTS, pgvector embeddings, processed-article ledger, `times_seen`, monthly syntheses, **article full text**, **passage chunks**, and Sage reply feedback) — full list and ordering in [docs/SUPABASE.md](docs/SUPABASE.md#migrations).
 
 ## How to Use
 

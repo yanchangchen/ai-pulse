@@ -4,19 +4,53 @@
 
 `fetcher` → `classifier` → `summariser` → `history_manager` → (optional) `supabase_client`.
 Runs synchronously on first run or in a background daemon thread via `core/bg_refresher.py`
-(singleton `BackgroundRefresher`). After persistence, three best-effort steps run:
+(singleton `BackgroundRefresher`). After persistence, four best-effort steps run:
 article embedding (Phase 3, only when a run was saved), **full-text acquisition**
 (Phase 10.1 — `core/content_extractor.py`, on every run, bounded by
 `content_backfill_limit`; stores the extracted body on `articles.content_text`
-and marks `summary_only` / `failed` / `skipped` honestly), and the monthly-synthesis
-due-check (Phase 6.1, on **every** pipeline run — month rollover must not be
-skipped when no new articles arrived). None can fail the run.
+and marks `summary_only` / `failed` / `skipped` honestly), **passage chunking**
+(Phase 10.2 — `core/chunker.py`, 4.7 in the ingest hook, bounded by
+`chunk_backfill_limit`; slices new full-text articles into sentence-boundary
+passages on `article_chunks` and embeds them best-effort), and the
+monthly-synthesis due-check (Phase 6.1, on **every** pipeline run — month
+rollover must not be skipped when no new articles arrived). None can fail the
+run.
 
 Phase 10.1 also ships `backfill_content.py` (resumable backlog drain) and
 `eval_content_extraction.py` (per-source extraction-yield spike). Extraction is
-polite by default: per-host delay, robots.txt checks, capped downloads. Consumers
-should read `COALESCE(content_text, summary)` so pre-extraction and
-`summary_only` rows keep working.
+polite by default: per-host delay, robots.txt checks, capped downloads. Phase
+10.2 ships `backfill_chunks.py` (`--embed-only`, `--reembed`,
+`--include-all-sources`) and `v_chunk_backlog`. Consumers should read
+`COALESCE(content_text, summary)` so pre-extraction and `summary_only` rows keep
+working.
+
+### Evidence depth (Phases 10.1–10.2)
+
+- **10.1 — full text.** `content_status` is the explicit state machine: `full`
+  (body ≥ `content_min_chars`), `summary_only` (page fetched, no usable body),
+  `failed` (retryable under `content_max_attempts`), `skipped` (robots,
+  non-HTML, bad URL — terminal). The database is the backfill cursor
+  (`get_articles_for_content_backfill`), so an interrupted drain resumes with no
+  cursor file. Final archive: 6,974 full / 112 summary_only / 314 failed.
+- **10.2 — passages.** `core/chunker.py` is dependency-free (trafilatura 2.x
+  ships no sentence splitter): split at sentence boundaries, pack to 400–800
+  tokens, carry ~12% sentence overlap, cap at 20 chunks/article. Each chunk
+  stores exact `start_char`/`end_char` offsets into `content_text`, a
+  `context_prefix` (title · source · date · theme · nearest heading), and a
+  `halfvec(768)` embedding. The embed input is *derived*
+  (`compose_chunk_embed_text` = prefix + head, ~1,500 chars) because the
+  Cloudflare route caps input at 512 tokens per text; the full text stays
+  stored for retrieval and citations.
+- **Storage gate.** Source tiering (`chunk_skip_sources`: five
+  syndication-heavy outlets keep their article-level teaser vector), no stored
+  `embed_text`, and **no HNSW index yet** keep the 12-month projection inside
+  ≤300 MB. Retrieval will use exact-ranked scans (perfect recall, ~10–20 ms
+  below ~50k rows) until Phase 10.3 measures the real need.
+- **Not wired into retrieval yet.** Sage and the summariser still read
+  article-level evidence; Phase 10.3 switches retrieval to passages, carries
+  `chunk_id` + offsets into citations, and lets the UI highlight the supporting
+  span. Kill switches: `CHUNKING_ENABLED=false` (chunking + chunk embedding) and
+  `CHUNK_EMBEDDING_ENABLED=false` (embedding only).
 
 ## Classification Modes
 
@@ -67,8 +101,12 @@ TF-IDF synthetic documents. Edit `config/themes.py` to retrain the classifier.
 │  │                  │ │   live progress, Supabase-backed)    │ │
 │  └──────────────────┘ └──────────────────────────────────────┘ │
 │  ┌────────────────────────────────────────────────────────────┐ │
-│  │  Feedback & Roadmap — submit features/bugs; user_feedback  │ │
-│  │  Supabase table, SDD prompts, public roadmap tracker.     │ │
+│  │  Feedback & Feature Requests — submit features/bugs;       │ │
+│  │  user_feedback table, SDD prompts, status tracker.         │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│  ┌────────────────────────────────────────────────────────────┐ │
+│  │  Sage · Eval Sets · Dev Blog · Product Roadmap             │ │
+│  │  analyst chat, eval registry, journal, aggregated plan     │ │
 │  └────────────────────────────────────────────────────────────┘ │
 ├─────────────────────────────────────────────────────────────────┤
 │  Core Intelligence Layer                                         │
@@ -88,11 +126,23 @@ TF-IDF synthetic documents. Edit `config/themes.py` to retrain the classifier.
 │  • History Mgr   (JSON + Markdown + Supabase persistence)        │
 │  • Cache         (st.cache_data 12h TTL + .cache/ disk JSON)     │
 │  • BG Refresher  (daemon thread, non-blocking pipeline)          │
+│  • Content Extractor (Phase 10.1 — trafilatura/readability full  │
+│                   text; polite per-host fetch + robots)          │
+│  • Chunker       (Phase 10.2 — sentence-boundary passages;       │
+│                   context prefixes; embeddings via gateway)      │
+│  • Embedding     (Phase 3 — article + passage vectors through    │
+│                   the gateway's EMBEDDING task)                  │
+│  • Hybrid Retrieval (Phase 5 — FTS + pgvector, RRF fusion,       │
+│                   temporal bounds and gate-tuned decay)          │
+│  • Sage Pipeline (Phase 7 — Scout → Analyst → Fact-Checker;      │
+│                   deep mode, traced end to end)                  │
+│  • Sage Conversations (Phase 9 — bounded memory, follow-up       │
+│                   condensation, scope-faithful threads)          │
 │  • Shared Sidebar (consistency across all pages)               │
 │  • LLM Client    (legacy Qwen Cloud wrapper — quota flags with    │
 │                   self-healing probe, backoff retries, LLM_DEBUG) │
 │  • Gemini Client (on-demand Google Gemini synthesis + fallback)  │
-│  • Sage Agent    (Memory Wiki chat — chronological citations;    │
+│  • Sage Agent    (Sage page chat — chronological citations;      │
 │                   routed through the Model Gateway `sage_chat`   │
 │                   policy: fallback chain + provenance caption)   │
 │  • Evaluator     (3 LLM-as-judge + 4 deterministic, weekly run)  │

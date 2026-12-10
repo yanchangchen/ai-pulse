@@ -37,7 +37,7 @@ All other articles (the remaining ~30) remain **unprocessed** in the backlog, so
 
 ### Step 1: Track Surfaced Articles in `core/non_llm_summariser.py`
 
-**File**: [core/non_llm_summariser.py](file:///c:/claude/ai-pulse/core/non_llm_summariser.py)  
+**File**: [core/non_llm_summariser.py](../core/non_llm_summariser.py)  
 **Target Function**: `generate_non_llm_theme_summary(theme_name: str, articles: List[Dict]) -> Dict[str, Any]` (around line 263)
 
 #### Changes:
@@ -71,7 +71,7 @@ All other articles (the remaining ~30) remain **unprocessed** in the backlog, so
 
 ### Step 2: Fix Ledger Asymmetry in `core/summariser.py`
 
-**File**: [core/summariser.py](file:///c:/claude/ai-pulse/core/summariser.py)  
+**File**: [core/summariser.py](../core/summariser.py)  
 **Target Function 1**: `extractive_theme_summary(theme_name: str, articles: List[Dict])` (around line 880)
 
 #### Changes:
@@ -148,7 +148,7 @@ if user_mode == "⚡ Non-LLM Extractive Only":
 
 ### Step 3: Targeted Unit Tests in `tests/test_summariser.py`
 
-**File**: [tests/test_summariser.py](file:///c:/claude/ai-pulse/tests/test_summariser.py)
+**File**: [tests/test_summariser.py](../tests/test_summariser.py)
 
 #### Test Cases to Add:
 1. `test_extractive_fallback_marks_only_surfaced_articles()`:

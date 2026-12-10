@@ -28,12 +28,12 @@ python -m pytest tests/test_summariser.py                                   # Su
 python -m pytest tests/test_summariser.py::test_name                        # Single test function
 python -m pytest tests/ -k "sage"                                           # Filter by keyword pattern
 
-# FULL REGRESSION SUITE (738 tests, ~2–3 min) — ONLY run once as final pre-commit check:
+# FULL REGRESSION SUITE (1,042 tests, ~2–3 min) — ONLY run once as final pre-commit check:
 python -m pytest tests/
 python -m pytest -m integration tests/                                      # opt-in: real LLM + Supabase wiring
 ```
 
-- **⚠️ HARNESS DIRECTIVE: NEVER run the full suite (`pytest tests/`) after routine code edits.** The suite has grown to 738 tests. Future harnesses MUST run only the 1–2 test files relevant to the modified code during iteration (sub-second feedback), reserving the full regression run strictly for the final verification step before completing the task.
+- **⚠️ HARNESS DIRECTIVE: NEVER run the full suite (`pytest tests/`) after routine code edits.** The suite has grown to 1,042 tests. Future harnesses MUST run only the 1–2 test files relevant to the modified code during iteration (sub-second feedback), reserving the full regression run strictly for the final verification step before completing the task.
 - Always target `tests/` explicitly — the root-level `test_*.py` files (`test_supabase.py`, `test_backfill.py`, `test_deduplication.py`, `test_llm_optimization.py`) are manual smoke scripts meant to be run directly with `python`, not collected by pytest.
 - `tests/conftest.py` has an autouse fixture that resets `LLMClient` quota flags around every test; keep it in mind when adding fixtures that touch quota state.
 - A second autouse fixture pins the Supabase manager singleton to an offline stub (`is_available() == False`) so tests never touch the production project. This matters on machines with `.streamlit/secrets.toml`: importing `config.settings` makes Streamlit export all secrets (including `SUPABASE_URL`/`SUPABASE_KEY`) into `os.environ`, which `core/supabase_client.py` reads directly. Tests that exercise Supabase-backed behaviour must patch `core.supabase_client.get_supabase_manager` with their own mock (pattern: `test_processed_articles.py::test_supabase_preferred`).
@@ -46,7 +46,7 @@ python -m pytest -m integration tests/                                      # op
 
 ## Long-Term Work in Progress
 
-**`Future.md`** is the standing roadmap for evolving Sage into a time-aware, multi-stage hierarchical RAG system (hybrid dense+sparse retrieval, 3-tier memory, pgvector schema, multi-agent synthesis). **Read it before any Sage-related work** and consult it when planning larger changes — the phased roadmap (Phases 0.1–0.3, 2, 3, 4, and 5 done; 0.4 optional; Phases 6–8 pending) tracks where the project is headed. Update the phase checkboxes there as work lands, and move completed phases' implementation notes into `docs/ROADMAP_HISTORY.md` so Future.md stays lean.
+**`Future.md`** is the standing roadmap for evolving Sage into a time-aware, multi-stage hierarchical RAG system (hybrid dense+sparse retrieval, 3-tier memory, pgvector schema, multi-agent synthesis). **Read it before any Sage-related work** and consult it when planning larger changes — **Phases 0–9 are complete** (0.4, the optional Dockerfile, remains); the next program (Phases 10–15: evidence depth, measurement validity, story clusters, structured answers, delivery, hardening) lives in **`docs/ROADMAP_V2.md`**, where 10.1 and 10.2 are closed and 10.3–10.4 are next. The aggregated, plain-English product view is the **🗺️ Product Roadmap** page (`pages/12_Product_Roadmap.py`, data in `core/product_roadmap.py`) — update its statuses/milestones when a step closes. Move completed phases' implementation notes into `docs/ROADMAP_HISTORY.md` so the roadmaps stay lean.
 
 ## Documentation Routing
 
@@ -59,6 +59,9 @@ These docs are NOT auto-loaded — read the relevant one before working in that 
 | Summariser (`core/summariser.py`, `core/non_llm_summariser.py`, `core/gemini_client.py`, `core/provenance.py`) | docs/ARCHITECTURE.md — "Dual-Engine Summarization Detail" |
 | Pipeline, `core/bg_refresher.py`, memory system, quota/LLMClient, caching | docs/ARCHITECTURE.md |
 | Evaluation (`core/evaluator.py`, `core/eval_controller.py`, `core/auto_remediation.py`, page 7) | docs/QUALITY_EVALUATION.md |
+| Evidence depth (`core/content_extractor.py`, `core/chunker.py`, `backfill_content.py`, `backfill_chunks.py`, `supabase_migration_article_content.sql`, `supabase_migration_article_chunks.sql`) | docs/ARCHITECTURE.md + docs/CONFIGURATION.md + docs/SUPABASE.md |
+| Passage-chunk embeddings (`core/embedding.py` chunk helpers, Cloudflare 512-token cap, quota) | docs/EMBEDDING_PROVIDERS.md |
+| Product roadmap (`core/product_roadmap.py`, `pages/12_Product_Roadmap.py`) — product-facing statuses | docs/ROADMAP_V2.md (keep the page's milestones current) |
 | Planning the next program (Phases 10–15: evidence depth, measurement validity, story clusters, structured answers, delivery, hardening) | docs/ROADMAP_V2.md |
 | **Sage & Memory Wiki** (`core/sage_agent.py`, `core/sage_pipeline.py`, `core/sage_conversations.py`, `core/sage_eval.py`, `pages/11_Sage.py`, Sage-facing parts of `pages/5_History.py`) | **docs/SAGE.md** — the focused reference (fast path, deep-research pipeline, tracing, knobs, gates, extension guide) |
 | Any page/UI (`pages/*.py`, `app.py`, `core/shared_sidebar.py`, `core/design_system.py`, `core/visualiser.py`) | docs/PAGES.md |

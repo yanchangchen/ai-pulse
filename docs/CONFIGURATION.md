@@ -63,6 +63,51 @@ See [docs/EMBEDDING_PROVIDERS.md](EMBEDDING_PROVIDERS.md) for models, free tiers
 contract, and the re-embed runbook. `embedding_dimensions` stays `768` for all three options;
 only a non-768 model would require a migration.
 
+## Content extraction & passage chunking (Phases 10.1–10.2)
+
+Both paths read through their merge helpers — `get_content_settings()` and
+`get_chunk_settings()` (`config/settings.py`) — with `custom_settings.json`
+overriding env/secrets defaults. Never hardcode them. Extraction and chunking are
+best-effort ingest steps and can never fail a run.
+
+**Full-text acquisition (10.1)** — `core/content_extractor.py`,
+`backfill_content.py`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `content_extraction_enabled` | `true` | Kill switch for the ingest-time extraction pass |
+| `content_fetch_timeout` | `15` | Per-request timeout (seconds) |
+| `content_min_chars` | `400` | Minimum extracted body to count as `full`; below it the row is `summary_only` |
+| `content_max_chars` | `200000` | Stored-body cap |
+| `content_max_html_bytes` | `2000000` | Download cap before parsing |
+| `content_per_host_delay` | `1.0` | Politeness spacing per host (seconds) |
+| `content_respect_robots` | `true` | Cached robots.txt checks; violations become `skipped` |
+| `content_backfill_limit` | `50` | Articles attempted per pipeline run by the bounded ingest pass |
+| `content_max_attempts` | `3` | Retry cap for `failed` rows before they become terminal |
+| `content_user_agent` | descriptive AIPulse UA | Sent with every fetch |
+
+**Passage chunks (10.2)** — `core/chunker.py`, `backfill_chunks.py`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `chunking_enabled` | `true` | Master kill switch (chunking + chunk embedding) |
+| `chunk_embedding_enabled` | `true` | Pauses only the chunk-embed pass |
+| `chunk_min_tokens` / `chunk_max_tokens` | `400` / `800` | Target passage size (tokens, ~3 chars each); hard cap enforced |
+| `chunk_overlap_ratio` | `0.12` | Whole-sentence tail carried into the next passage |
+| `chunk_max_per_article` | `20` | Passages per article; beyond this the article is marked `truncated` |
+| `chunk_chars_per_token` | `3.0` | Repo-standard heuristic used for token estimates and the cap |
+| `chunk_context_prefix_max_chars` | `300` | Cap on the `title · source · date · theme · heading` prefix |
+| `chunk_embed_max_chars` | `1500` | Derive-at-embed-time cap (prefix + head) — the Cloudflare route accepts ≤512 tokens per text |
+| `chunk_backfill_limit` | `25` | Articles chunked per pipeline run by the bounded ingest pass |
+| `chunk_skip_sources` | The Verge AI, Wired AI, TechCrunch AI, MIT Technology Review AI, The New Stack | Storage-gate tiering: these keep article-level teaser vectors, no passage depth |
+
+The `CHUNK_*` / `CONTENT_*` env vars (or `secrets.toml` values) override the
+constants; `chunk_skip_sources` accepts a list in `custom_settings.json` or a
+comma-separated env string. Backfill CLIs: `python backfill_content.py` and
+`python backfill_chunks.py` (`--embed-only`, `--reembed`,
+`--include-all-sources`). Both use the database as the cursor, so an interrupted
+drain resumes on the next run.
+
 ## Gateway provider init
 
 `ModelGateway._init_providers()` (`core/ai_gateway/gateway.py`) resolves

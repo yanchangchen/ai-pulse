@@ -55,6 +55,13 @@ Sage assembly", SUPABASE.md):
  Tier 1  articles + embeddings every article + its 768-dim meaning vector
 ```
 
+**Evidence-depth status (Phase 10.2).** A passage layer now sits under Tier 1:
+`article_chunks` stores 26,465 sentence-boundary passages with `halfvec(768)`
+embeddings and exact offsets into `articles.content_text`. **Retrieval does not
+use them yet** — Sage's evidence stays article-level until Phase 10.3 switches
+retrieval to passages and carries the passage/offset into citations. Do not
+assume passage grounding when reasoning about current Sage behaviour.
+
 Read-only consumer outside the chat: `core/trend_synthesis.py` (Trend
 Analytics page's 🔮 Landscape Briefing) reuses `build_wiki_context` +
 `SAGE_CHAT` routing with its own citation-free prose persona — it does not
@@ -254,7 +261,7 @@ reversibility the summariser tuner lacks**:
 persist (Supabase + local JSON fallback) and ride on the message dict.
 Down-ratings **with corrections** become "READER CORRECTION" negative
 exemplars — the loop learns from people as well as the judge. Recent
-ratings surface on the Feedback & Roadmap page.
+ratings surface on the Feedback page.
 
 ### 5.4 Regression gate (`python -m core.sage_eval --gate8`)
 
