@@ -1,8 +1,11 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **10.1 landed and closed 2026-12-04**; 10.2 in design; 10.3+ not started.
+**Status:** planned 2026-12-03. **10.1 closed 2026-12-04; 10.2 closed 2026-12-10** (26,465 passages over 4,909 articles, backlog 0); 10.3–10.4 next.
+**Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
+
+**The product story in one paragraph.** The first program built an analyst you can trust: it searches the archive two ways, remembers at three zoom levels, checks its own deep-research answers, learns from its grades, and holds a conversation. This second program fixes what the analyst reads and how its quality is proven: real article text at passage level (10), trustworthy measurement (11), news grouped into stories (12), exact answers to counts and timelines (13), intelligence delivered to you daily (14), and the hardening needed to share it (15).
 
 ---
 
@@ -394,13 +397,14 @@ A phase is done when:
 
 ---
 
-## 15. Immediate next actions (when implementation starts)
+## 15. Immediate next actions (10.3 → 10.4)
 
-1. **Phase 10.1 spike (½ day):** run trafilatura and readability over a 50-article stratified sample; measure extraction success, median chars, and failure modes by source.
-2. **Schema + CLI (1–2 days):** add `content_text` / `content_status` / `extractor` columns; implement `backfill_content.py`; record `summary_only` explicitly.
-3. **Seed the passage eval set (½ day):** 10 hand-labelled questions with gold passages; expand to 80–100 in 10.4.
-4. **Storage plan (½ day):** decide `halfvec` vs `vector`, chunk caps, and the 12-month storage forecast before writing embeddings.
-5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
+1. **Passage retrieval (10.3, ~1–2 days):** add a passage RPC over `article_chunks` using an exact-ranked cosine scan (no HNSW at current scale — see the 10.2 gate); fuse with FTS by article, preserving each article's best-scoring passage.
+2. **Passage citations (10.3, ~1–2 days):** carry `chunk_id` + `start_char`/`end_char` through RRF and `_select_articles`/`build_wiki_context`; render the excerpt in Sage evidence and highlight the exact span; verify the context-budget growth stays ≤10%.
+3. **Retrieval smoke + budget check (10.3):** five multi-month questions; confirm no duplicate passages in context and p95 ≤3s.
+4. **Seed the passage eval set (10.4, ½ day):** 10 hand-labelled questions with gold articles **and** passages; expand to 80–100, then record baseline Recall@10 (article + passage) and nDCG@10.
+5. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
+6. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 
 ---
 

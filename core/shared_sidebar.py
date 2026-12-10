@@ -28,7 +28,8 @@ _NAV_GROUPS = [
         ("pages/9_Eval_Sets.py", "Eval Sets", "🧪", "eval_sets"),
     ]),
     ("Project", [
-        ("pages/8_Feedback_&_Roadmap.py", "Feedback & Roadmap", "💡", "feedback"),
+        ("pages/12_Product_Roadmap.py", "Product Roadmap", "🗺️", "roadmap"),
+        ("pages/8_Feedback_&_Roadmap.py", "Feedback", "💡", "feedback"),
         ("pages/10_Blog.py", "Dev Blog", "📓", "blog"),
     ]),
 ]

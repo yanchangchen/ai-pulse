@@ -6,6 +6,8 @@ This document outlines the architectural roadmap for evolving **Sage** from its 
 
 > **Successor program (2026-12-03):** cross-cutting work beyond Sage's RAG loop — evidence depth, evaluation validity, news structure, structured answers, delivery, and hardening — is tracked in [docs/ROADMAP_V2.md](docs/ROADMAP_V2.md) as Phases 10–15. This file remains the Sage-specific roadmap and its completed-phase pointer.
 
+> **Product view (2026-12-10):** the aggregated, plain-English roadmap across both programs is the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). Use it for orientation; this file and `docs/ROADMAP_V2.md` remain the engineering plans of record.
+
 ---
 
 ## 1. Executive Summary & Vision

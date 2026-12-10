@@ -2,7 +2,96 @@
 
 Lessons learned building a multi-model AI news intelligence dashboard — one that fetches, classifies, summarises, and persists AI industry developments across 30+ sources with longitudinal memory.
 
-**New here?** Read the explainer trilogy in order (filter by the `explainer` label): 1) *How Sage remembers* (the data), 2) *Agentic Sage* (the pipeline), 3) *Sage end to end* (the capstone map).
+**New here?** Read the explainer trilogy in order (filter by the `explainer` label): 1) *How Sage remembers* (the data), 2) *Agentic Sage* (the pipeline), 3) *Sage end to end* (the capstone map). For the short version of what the product does today and what is planned next, open the **🗺️ Product Roadmap** page in the app.
+
+---
+
+## 2026-12-10 — Phase 10.2: the archive learns to quote, not paraphrase
+
+Labels: retrieval, pipeline, supabase, explainer
+
+**The short version**: AI Pulse can now answer *"what exactly did they say?"* — not because we swapped in a better model, but because the archive stopped reading the average of an article. Every article is sliced into passage-sized pieces, and each piece gets its own meaning fingerprint. There are **26,465 passages across 4,909 articles**.
+
+### The problem in one picture
+
+Phase 10.1 gave the archive the actual body of 94% of its articles. But search still worked the old way: one meaning fingerprint per article, built from its title and summary. A long article is not one idea — it is a dozen. Collapsing it into a single vector returns the article's *average* meaning, which is the least interesting thing about it.
+
+```
+BEFORE — one fingerprint for the whole article
+  a 2,500-word post about a new reasoning harness
+  ─────────────────────────────────────────────►
+                    one average vector
+                        "mostly about AI"
+  question about the 40% cost claim → matches "mostly about AI"
+
+AFTER — one fingerprint per passage
+  [ passage 1 ] → vector → the setup
+  [ passage 2 ] → vector → the 40% cost claim   ◄── the question lands here
+  [ passage 3 ] → vector → the caveats
+```
+
+This is the difference between asking a librarian who skimmed the table of contents and one who can open the book to the right page.
+
+### How an article becomes a passage library
+
+The chunker is deliberately boring: split at sentence boundaries, pack sentences together until the passage is roughly 400–800 *tokens* (model word-pieces; we estimate ~3 characters each), then continue. Passage size is the Goldilocks problem — too small and the meaning fragments; too large and it averages back into mush.
+
+Two details make the passages usable on their own:
+
+- **Overlap.** Each new passage starts with the last ~12% of the previous one (whole sentences, never half a sentence). If a key point sits on a boundary, it is not lost.
+- **A context prefix.** Every passage carries a sticky note: *title · source · date · theme · nearest heading*. A passage pulled out of context still says what it is about.
+
+```
+article body (median ~5,500 chars after 10.1)
+   │  split at sentence ends
+   ▼
+[ ──── passage 1 ──── ][ ──── passage 2 ──── ][ ──── passage 3 ──── ]
+              └─ ~12% overlap ┘         └─ ~12% overlap ┘
+   │
+   │  each passage gets a searchable label:
+   │  "Title · Source · 2026-09-14 · Theme · nearest heading"
+   ▼
+store the full passage + its exact character offsets
+embed: prefix + the opening of the passage
+```
+
+The exact start/end offsets are the quiet hero of 10.3: when Sage cites a passage, the interface can highlight the precise span in the source article.
+
+### Three constraints that shaped the design
+
+This phase took several days, not because the chunker is complicated, but because the storage and quota bills are real.
+
+1. **The embedding service caps input at 512 tokens.** Cloudflare's free BGE route will not accept more per text. So passages store their *full* text, but the vector is built from `context prefix + the head of the passage` (~1,500 characters). The full passage is what retrieval returns and citations show; only the search fingerprint sees the opening. Phase 10.4 measures whether that head-truncation costs recall.
+2. **The 12-month storage gate is 300 MB.** Three decisions, made explicit and user-approved:
+   - **Source tiering.** Five syndication-heavy outlets keep their article-level teaser vector instead of full passage depth. They are often reprints; primary engineering blogs and research sources get the depth.
+   - **Derived, not stored, embed text.** Recomputing the embedded string at embed time is deterministic, so storing a copy would have cost ~1.5 KB per row for no benefit.
+   - **No vector index — yet.** The usual shortcut index (HNSW) would project to ~420 MB over 12 months, over the gate. At today's scale an exact scan is 10–20 ms and has *perfect* recall, comfortably inside the 3-second budget. Re-add the index when the table passes ~150k rows or retrieval p95 passes 300 ms.
+3. **The free embedding tier allows ~2.5–2.9M input tokens/day**, roughly 5–6k passages. The one-time drain of 25k+ passages therefore ran over six days on a two-hourly resumable top-up. Steady-state ingest uses ~3% of that allowance.
+
+### The bug the drain found
+
+Nineteen of 26,149 passages came out over the 800-token cap (worst: 1,147). The culprit was the overlap: when a passage closed, the carry-over could be a single large hard-split piece, and the next sentence was appended before checking the size. The fix is a post-close trim plus an unconditional final enforcement pass that cuts at word boundaries — so the exact-slice property survives. The nine affected articles were re-chunked and re-embedded automatically.
+
+*That is exactly the kind of bug a gate exists for: the chunker's unit tests were green, but only the real archive produced the awkward shape.*
+
+### Where it stands
+
+```
+26,465 passages      over 4,909 articles
+      712 tokens     average passage
+         0           empty passages
+         0           passages over the cap
+      100%           embedded with one model
+         0           backlog remaining
+```
+
+**Why this matters**: every later phase inherits this floor. Phase 10.3 can switch Sage's evidence from whole articles to the passage that actually supports a claim; Phase 11 can check citations against real spans; Phase 12 can cluster at story level without re-reading teasers. The archive is no longer a set of summaries — it is a searchable library of what was published.
+
+**Not done yet**: 10.2 is storage-only by design. Retrieval stays article-level until 10.3 flips it. Next: passage-level retrieval and citations, then the 10.4 evaluation that proves the improvement.
+
+*Lesson: retrieval quality starts with the unit of evidence. No reranker or larger model can rescue an average — if the system only ever sees the gist of an article, the best it can do is answer with the gist.*
+
+**Result**: Phase 10.2 CLOSED. 26,465 passages, zero backlog, storage projection inside the 12-month gate. Next: 10.3 — passage retrieval, citations, and highlighted evidence spans.
 
 ---
 
@@ -114,7 +203,7 @@ There is also a truth gap: faithfulness to a context is not truthfulness if the 
 
 ### The next program
 
-The review is now a sequenced roadmap: [docs/ROADMAP_V2.md](docs/ROADMAP_V2.md). Six phases, each independently shippable and gated:
+The review is now a sequenced roadmap. The technical plan of record lives in `docs/ROADMAP_V2.md`; for the plain-English view across both programs — what we have built and what comes next — open the [🗺️ Product Roadmap](/Product_Roadmap) page. Six phases, each independently shippable and gated:
 
 - **Phase 10 — Evidence depth**: full-text ingest, passage chunks, contextual embeddings, passage-level citations.
 - **Phase 11 — Measurement validity**: paired A/B gates, human calibration, citation and answerability metrics.

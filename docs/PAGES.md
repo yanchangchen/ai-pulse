@@ -185,3 +185,18 @@ any Sage change. Summary:
   `sage_reply_feedback` and ride on the message dict; down-ratings with
   corrections become negative exemplars in Sage's prompt (Phase 8.1).
 - Requires Supabase; local mode shows a connect notice. Session keys `sage_*`.
+
+## `pages/12_Product_Roadmap.py`
+
+The aggregated, product-language roadmap across **both** programs — Phases 0–9
+(the trusted analyst) and Phases 10–15 (evidence depth → delivery → hardening).
+Data lives in `core/product_roadmap.py` (`PRODUCT`, `PROGRAMS`, `NOW_NEXT_LATER`,
+status helpers); the page renders a product statement, phase counts, a one-picture
+flow diagram, a Now/Next/Later panel, and per-phase expanders whose copy states the
+reader-visible outcome and how it was verified. It is the orientation layer over
+`Future.md` and `docs/ROADMAP_V2.md`, which remain the engineering plans of record.
+Statuses are pinned by `tests/test_product_roadmap.py`; update the data module when a
+phase or sub-step closes.
+
+`pages/8_Feedback_&_Roadmap.py` is now titled **Feedback & Feature Requests** in the
+UI (same file) to distinguish user submissions from the product roadmap.

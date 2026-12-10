@@ -1,7 +1,8 @@
 """
-AI Pulse - Feedback & Roadmap Page
+AI Pulse - Feedback & Feature Requests Page
 Allows users to submit feature requests, bug reports, and UX ideas.
 Stores feedback in Supabase (or local fallback) and provides SDD (Spec-Driven Development) writing prompts.
+For the product roadmap itself, see pages/12_Product_Roadmap.py.
 """
 
 import streamlit as st
@@ -14,7 +15,7 @@ from core.bg_refresher import check_and_show_bg_status
 
 # Page configuration
 st.set_page_config(
-    page_title="Feedback & Roadmap - AI Pulse",
+    page_title="Feedback & Feature Requests - AI Pulse",
     page_icon="💡",
     layout="wide"
 )
@@ -39,8 +40,13 @@ def main() -> None:
     check_and_show_bg_status()
     render_sidebar_nav(current="feedback")
 
-    st.title("💡 Feedback & Feature Roadmap")
-    st.markdown("### Share feature ideas, report bugs, and track upcoming improvements")
+    st.title("💡 Feedback & Feature Requests")
+    st.markdown("### Share feature ideas, report bugs, and track their status")
+    st.page_link(
+        "pages/12_Product_Roadmap.py",
+        label="Looking for what we have built and plan to build next? See the Product Roadmap",
+        icon="🗺️",
+    )
     st.divider()
 
     supabase = get_supabase_manager()
@@ -49,7 +55,7 @@ def main() -> None:
     if not using_supabase:
         st.info("ℹ️ Running in Local Storage Mode: Feedback items are stored locally in `data/feedback.json`. Connect Supabase to sync across devices.")
 
-    tab_submit, tab_roadmap = st.tabs(["📝 Submit Feedback / Spec", "🗺️ Feedback & Roadmap Tracker"])
+    tab_submit, tab_roadmap = st.tabs(["📝 Submit Feedback / Spec", "🗂️ Feedback Tracker"])
 
     # ----------------------------------------------------
     # TAB 1: SUBMIT FEEDBACK & SDD PROMPTS

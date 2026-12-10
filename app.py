@@ -174,7 +174,8 @@ def main() -> None:
             st.markdown("**🔬 Quality & project**")
             st.page_link("pages/7_Quality_Evaluation.py", label="Quality Evaluation — judges & metrics", icon="🔬")
             st.page_link("pages/9_Eval_Sets.py", label="Eval Sets — question sets & gate verdicts", icon="🧪")
-            st.page_link("pages/8_Feedback_&_Roadmap.py", label="Feedback & Roadmap", icon="💡")
+            st.page_link("pages/12_Product_Roadmap.py", label="Product Roadmap — what we've built & what's next", icon="🗺️")
+            st.page_link("pages/8_Feedback_&_Roadmap.py", label="Feedback — suggest what comes next", icon="💡")
             st.page_link("pages/10_Blog.py", label="Dev Blog — journal & visual tours", icon="📓")
 
     # Main content

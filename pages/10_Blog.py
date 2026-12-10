@@ -43,6 +43,11 @@ def main() -> None:
 
     st.title("📓 Dev Blog")
     st.markdown("### The AI Pulse development journal — search what we've built together")
+    st.page_link(
+        "pages/12_Product_Roadmap.py",
+        label="Looking for the plan rather than the history? See the Product Roadmap",
+        icon="🗺️",
+    )
     st.divider()
 
     mtime = _BLOG_PATH.stat().st_mtime if _BLOG_PATH.exists() else 0.0
