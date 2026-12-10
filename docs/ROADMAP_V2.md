@@ -115,35 +115,29 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > http_429 × 11, request_error × 6. Gate context: the 200-article spike showed
 > 99.0% full, median 5,494 chars, p95 1,011 ms, 0 robots violations.
 > Implementation notes: [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
-> **10.2 CODE LANDED 2026-12-04 (migration apply + drain pending).**
-> Recon constraints honoured: trafilatura 2.x ships no usable sentence
-> splitter (the chunker carries its own, dependency-free regex splitter), and
-> the live Cloudflare route caps input at **512 tokens per text** — chunks
-> store full text but embed `context_prefix + head` (recomputed at embed
-> time; no `embed_text` column), which 10.4's passage-recall gate must
-> confirm costs no recall. `core/chunker.py` (400–800 tokens, 12%
-> sentence-boundary overlap, ≤20/article, context-prefix v1 with
-> nearest-heading heuristic), `supabase_migration_article_chunks.sql`
-> (`halfvec(768)` + HNSW + `run_date`; resumable backlog RPCs;
-> `v_chunk_backlog`), `backfill_chunks.py`, ingest hook 4.7, 32 tests.
-> Real-data smoke (300 newest `full` articles): **4.11 chunks/article, median
-> 773 tokens, 0 empty, 0 overlong, 0 offset mismatches, 100% overlap.**
-> **Storage-gate decision (2026-12-04, user-approved): source tiering.**
-> `CHUNK_SKIP_SOURCES` = The Verge AI, Wired AI, TechCrunch AI, MIT
-> Technology Review AI, The New Stack (~35% of a 45/day ingest — syndication-
-> heavy news keeps teaser vectors; engineering/primary sources get passage
-> depth), applied server-side in the backlog RPC. **Measured (2026-12-04,
-> 25,837 chunks, chunk phase complete): 77MB total before full embedding —
-> heap 44MB + TOAST 19MB + indexes 14MB (14MB ≈ the HNSW indexed over only
-> the first 5.2k embedded rows, ≈2KB per embedded row).** With the full HNSW
-> the 12-month projection is ≈420MB — **over the gate** — so, user-approved,
-> **the HNSW index is deferred**: 10.3 uses exact-ranked scans (perfect
-> recall, ~10–20ms at <50k rows, well inside p95 ≤3s); re-add an index when
-> rows >~150k or retrieval p95 >300ms, preferring binary quantization +
-> rerank. Projection without the index: ≈270MB at 12 months ✓ gate met.
-> Embedding drain is 5,235/25,837 — paused on Cloudflare's daily free-tier
-> quota (429; resumable daily via `python backfill_chunks.py --embed-only`,
-> ~4–5k chunks/day). 10.3–10.4 not started.
+> **10.2 CLOSED (2026-12-10).** `core/chunker.py` (dependency-free sentence
+> splitter — trafilatura 2.x ships none — 400–800 tokens, 12%
+> sentence-boundary overlap, ≤20/article, context-prefix v1 with a
+> nearest-heading heuristic, exact `start_char`/`end_char` offsets),
+> `supabase_migration_article_chunks.sql` (`halfvec(768)`, resumable backlog
+> RPCs, `v_chunk_backlog`), `backfill_chunks.py`, ingest hook 4.7, 34 tests.
+> **Final state: 26,465 chunks over 4,909 articles; avg 712 tokens; 0 empty;
+> 0 over-cap; embedding backlog 0; 100% `@cf/baai/bge-base-en-v1.5`.**
+> Gate decisions (user-approved): **source tiering** (`CHUNK_SKIP_SOURCES` —
+> five syndication-heavy outlets, ~31–35% of ingest — keep teaser vectors),
+> **embed string derived, not stored** (no `embed_text` column), and **HNSW
+> deferred** (measured ≈2KB per embedded row; full index projected ≈420MB at
+> 12 months) — 10.3 uses exact-ranked scans (perfect recall, ~10–20ms at
+> <50k rows, p95 ≤3s budget); re-add an index when rows >~150k or retrieval
+> p95 >300ms, preferring binary quantize + halfvec rerank. Projection
+> without the index ≈270MB at 12 months ✓ gate met. A drain-gate bug (the
+> overlap carry-over could start a chunk already over the cap — 19 rows up
+> to 1,147 tokens) was fixed with a post-flush trim + unconditional
+> enforcement pass, and the 9 affected articles were re-chunked. The
+> Cloudflare free tier empirically allows ≈2.5–2.9M input tokens/day
+> (≈5–6k chunks), so the one-time drain ran over six days on a 2-hourly
+> resumable top-up; steady-state ingest uses ~3% of that. 10.3–10.4 not
+> started.
 
 ### Deliverables
 

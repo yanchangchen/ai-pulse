@@ -716,6 +716,63 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
 
 ---
 
+## Phase 10.2 — Passage chunks *(CLOSED 2026-12-10)*
+
+- **Landed** (commits c5a6f72, b127a7f, a5b5055): `core/chunker.py`
+  (dependency-free regex sentence splitter; 400–800-token chunks, 12%
+  overlap carried at sentence boundaries, ≤20 chunks/article, context-prefix
+  v1 = title · source · date · theme · nearest detected heading; exact
+  `start_char`/`end_char` so 10.3 can highlight the supporting span);
+  `supabase_migration_article_chunks.sql` (`article_chunks` with
+  `embedding halfvec(768)`, `UNIQUE(article_id, chunk_index)`, resumable
+  `get_articles_for_chunk_backfill` — with server-side `p_skip_sources`
+  tiering — and `get_unembedded_chunks` RPCs, `v_chunk_backlog`);
+  `backfill_chunks.py` CLI (`--embed-only`, `--reembed`,
+  `--include-all-sources`); `embed_unembedded_chunks` /
+  `backfill_chunk_embeddings` / `reembed_chunks` in `core/embedding.py`;
+  six `SupabaseManager` chunk methods; best-effort ingest hook 4.7;
+  34 tests in `test_chunker.py`.
+- **Chunk phase:** 4,780 articles → 25,752 chunks (5.39/article; the
+  newest-300 smoke had shown 4.11 — older posts are longer). Final state
+  2026-12-10: **26,465 chunks over 4,909 articles, avg 712 tokens, 0 empty,
+  embedding backlog 0, 100% `@cf/baai/bge-base-en-v1.5`** (model
+  uniformity checked by count; null-model rows 0).
+- **Storage gate (≤300MB @ 12 months) — three decisions, user-approved:**
+  1. **Source tiering** — `CHUNK_SKIP_SOURCES` (The Verge AI, Wired AI,
+     TechCrunch AI, MIT Technology Review AI, The New Stack; applied
+     server-side in the backlog RPC) removes ~31% of `full` articles
+     (~35% of recent ingest) from the chunk pool.
+  2. **Derived, not stored, embed text** — no `embed_text` column; the
+     embedded string is recomputed by `compose_chunk_embed_text(prefix,
+     text, cap)` at embed/re-embed time (≈1.5KB/row saved).
+  3. **HNSW deferred** — measured 77MB total at 25,837 rows pre-full-embed
+     (heap 44 / TOAST 19 / indexes 14MB, the last ≈ the partial HNSW over
+     5.2k embedded rows ≈2KB/row). Full HNSW projected ≈420MB/12mo → over
+     the gate. Retrieval therefore uses exact-ranked scans (perfect recall,
+     ~10–20ms at <50k rows vs the p95 ≤3s budget); re-enable trigger:
+     rows >~150k or retrieval p95 >300ms, prefer binary quantize + halfvec
+     rerank over a full-precision index. Projection without the index:
+     ≈270MB at 12 months ✓. Fully-embedded table estimated ≈100MB.
+- **Cloudflare free-tier quota (empirical):** ≈2.5–2.9M input tokens/day
+  (`llm_calls`, task_type='embedding') ≈ 5–6k chunks/day. The one-time
+  backlog drained over 6 days via a 2-hourly resumable top-up (Windows
+  scheduled task `AIPulse-EmbedTopup`, since retired); every run stops
+  cleanly at 429 with no cross-model fallback. Steady-state ingest embeds
+  ~60–100k tokens/day ≈ 3% of the cap.
+- **Gate-caught bug (fixed same day):** 19 of 26,149 chunks exceeded the
+  800-token cap (worst 1,147). Cause: on chunk close, the overlap
+  carry-over takes the previous chunk's final segment — which can be an
+  entire ~2.4k-char hard-split piece — and the next segment was appended
+  after the flush unchecked. Fix: post-flush carry-over trim + an
+  unconditional group-level enforcement pass (word-boundary cuts preserve
+  slice exactness); regression + property tests added; the 9 affected
+  articles were re-chunked (117 rows) and re-embedded automatically.
+- **Left for 10.3:** passage retrieval RPC over the unindexed halfvec
+  column (exact scan), RRF dedupe to article-with-best-passage, citation
+  spans in Sage/UI, context-budget check (≤10% growth).
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.
