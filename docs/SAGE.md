@@ -55,12 +55,17 @@ Sage assembly", SUPABASE.md):
  Tier 1  articles + embeddings every article + its 768-dim meaning vector
 ```
 
-**Evidence-depth status (Phase 10.2).** A passage layer now sits under Tier 1:
-`article_chunks` stores 26,465 sentence-boundary passages with `halfvec(768)`
-embeddings and exact offsets into `articles.content_text`. **Retrieval does not
-use them yet** — Sage's evidence stays article-level until Phase 10.3 switches
-retrieval to passages and carries the passage/offset into citations. Do not
-assume passage grounding when reasoning about current Sage behaviour.
+**Evidence-depth status (Phases 10.2–10.3, both closed).** A passage layer
+sits under Tier 1: `article_chunks` stores 26,465 sentence-boundary passages
+with `halfvec(768)` embeddings and exact offsets into `articles.content_text`.
+Since 10.3 (closed 2026-12-11), Sage's Tier-1 evidence briefs carry the
+retrieved article's best-matching passage (verbatim excerpt + offsets) —
+**ranking itself stays article-level** (the passage layer is strictly
+additive; see below). Sparse-only hits, tiered sources, and unembedded
+chunks keep teaser evidence. 10.3 gates: retrieval Recall@10 0.917 = control
+(p95 1989.5ms), gate8 1.000 (8/8), budget +1.11% mean / +6.60% max, zero
+duplicate passages, citation support **96.0% on 50 human-checked claims**
+(per-fact standard; see §8).
 
 Read-only consumer outside the chat: `core/trend_synthesis.py` (Trend
 Analytics page's 🔮 Landscape Briefing) reuses `build_wiki_context` +
@@ -73,6 +78,23 @@ Tier 3 is active) + recent-2-dates full Tier-2 blocks + Tier-3 rollup blocks
 for older completed months + condensed Tier-2 for the rest. Returns
 `{context, run_count, date_count, date_range, article_count, articles,
 tier3_block_count, tier3_months}`.
+
+**Phase 10.3 — passage evidence (strictly additive):** in passage mode
+(`passage_retrieval_enabled`, `get_retrieval_settings()`) hybrid ranking is
+byte-identical to Phase 5; after fusion, `best_chunks_for_articles` (scoped
+exact scan over the returned articles' chunks) attaches each article's
+best-matching passage. A brief with a passage renders a bounded **verbatim
+excerpt** (`ARTICLE_PASSAGE_SNIPPET_CHARS`, 700 chars) labelled "Passage
+(verbatim excerpt)" instead of the teaser snippet; the persona grounds
+specific claims in the passage text and may quote it directly. The rendered
+`articles` payload carries `passage_text` (the excerpt) + `chunk_id` /
+`start_char` / `end_char` / `chunk_index`, and the UI popover shows it as a
+📄 labelled quote. A render-time guard skips duplicate passage briefs (same
+excerpt text or link — re-ingested article copies share a link across runs).
+No passage (sparse-only hits without chunks, tiered sources, unembedded
+chunks, kill switch off, missing RPC) → the legacy teaser brief,
+byte-identical. Details: ARCHITECTURE.md "Hybrid Retrieval", SUPABASE.md
+`best_chunks_for_articles`.
 
 ---
 
@@ -401,6 +423,25 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   - Verdicts snapshot to `app_settings.sage_eval_latest`, rendered on the
     Eval Sets page. Eval rows never enter the rolling `sage_evaluations`
     baseline.
+- **Citation-support gate (Phase 10.3, PASSED 2026-12-11)**:
+  `python eval_citation_support.py` — 18 questions (8 macro + 10
+  entity/number), extracts each reply's atomic factual claims with their
+  citations as written, resolves every citation to the exact evidence the
+  reply saw (passage excerpt / teaser brief / Tier-2 block / Tier-3 rollup /
+  rollup milestone lines / compound `[A; B]` cites), judges support via the
+  EVALUATE route (the judge sees the question AND the reply), and verifies
+  cited-chunk offset integrity. Writes a 50-claim stratified human-check
+  audit sheet to `eval_sets/citation_support_10_3_audit.md`; the gate is
+  ≥0.9 supported AFTER the human check (judge verdicts are pre-verdicts).
+  Uncited factual claims and non-resolving citations count as unsupported
+  in the pre-verdict. **Human-check standards (2026-12-11):** (1) supported
+  requires question-relevant support — a backed fact whose link to what was
+  asked is dropped counts against, but explicitly-framed scope/contrast
+  evidence in a partial answer IS a stated link; (2) **per-fact-within-the-
+  reply** — a Direct Answer sentence whose fact is cited elsewhere in the
+  same reply is supported (automating this resolution is a 10.4 refinement).
+  Final: run 5 pre-verdict 95.3% all / 98.8% cited-only; human check
+  **48/50 = 96.0% PASS**. Snapshot: `app_settings.citation_support_latest`.
 
 ---
 
@@ -411,6 +452,7 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 | Persona / citation format | `SAGE_SYSTEM_PROMPT` (sage_agent.py) | `tests/test_sage_agent.py` |
 | Conversation fold / follow-up condensation | `fold_conversation` / `condense_question` (sage_agent.py) | `tests/test_sage_agent.py`, `tests/test_sage_pipeline.py` |
 | Context assembly / tiers / budget | `build_wiki_context` + helpers (sage_agent.py) | `test_sage_agent.py` |
+| Passage evidence / excerpts (10.3) | `core/retrieval.py` (`_attach_passages`), `_render_article_section` + duplicate guard (sage_agent.py), `best_chunks_for_articles` (supabase_client.py) | `tests/test_retrieval.py`, `tests/test_sage_agent.py`, `tests/test_sage_pipeline.py` |
 | Pipeline stages / prompts / degradation | `core/sage_pipeline.py` | `tests/test_sage_pipeline.py` |
 | Agent routing / models | gateway `_default_routing_config` + contracts enum | `tests/test_gateway_sage_tasks.py` |
 | Spans / trace attributes | `tracing.pipeline_span` call sites | `tests/test_gateway_tracing.py` |

@@ -346,3 +346,22 @@ def test_question_override_reaches_scout_not_conversation():
     # The conversation fold keeps the ORIGINAL user message.
     assert "How did X evolve?" in analyst_req.input
     assert "Standalone resolved question?" not in analyst_req.input
+
+def test_merge_evidence_preserves_passages():
+    """Phase 10.3: base render dicts and scout hits both carry passage_text;
+    the merged section renders verbatim excerpts for both, base first."""
+    from core.sage_pipeline import _merge_evidence
+    base = [{"title": "Base", "snippet": "teaser", "passage_text": "verbatim base words",
+             "chunk_id": "c1", "start_char": 0, "end_char": 19,
+             "link": "https://b", "_date": "2026-11-20",
+             "theme_name": "Th", "source_name": "S"}]
+    hits = [[{"title": "Scout", "summary": "s", "passage_text": "verbatim scout words",
+              "link": "https://s", "_date": "2026-11-21",
+              "theme_name": "Th", "source_name": "S"}]]
+    section, rendered = _merge_evidence(base, hits, 8000)
+    assert "verbatim base words" in section
+    assert "verbatim scout words" in section
+    assert section.index("Base") < section.index("Scout")  # augment, never replace
+    assert rendered[0]["passage_text"] == "verbatim base words"
+    assert rendered[0]["chunk_id"] == "c1"
+    assert rendered[1]["passage_text"] == "verbatim scout words"

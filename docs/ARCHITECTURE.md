@@ -516,6 +516,25 @@ Sage's Tier-1 article evidence is retrieved by `hybrid_search()`:
   date/theme bounds **after** a 4x over-fetched ANN scan — an HNSW index with
   a WHERE filter can under-fill LIMIT (Pillar C gotcha), so the filter never
   rides the index scan.
+- **Passage mode (10.3) — strictly additive:** with `passage_retrieval_enabled`
+  (`get_retrieval_settings()`), ranking stays **byte-identical** to the
+  article-level pipeline above; after fusion + decay, `_attach_passages()`
+  calls `best_chunks_for_articles` — a scoped exact scan over ONLY the
+  returned articles' chunks (`article_id` index, SQL `DISTINCT ON` keeps each
+  article's best-matching chunk; milliseconds, no 26k-row global scan) — and
+  attaches the passage (`passage_text` + `chunk_id` + exact `content_text`
+  offsets) to each entry. The evidence brief then renders a bounded verbatim
+  excerpt (`ARTICLE_PASSAGE_SNIPPET_CHARS`, 700) instead of the teaser
+  snippet, and the UI popover shows it as a labelled quote; a render-time
+  guard skips duplicate passage briefs (same excerpt text or same link —
+  the archive stores re-ingested copies of an article as separate rows).
+  Missing RPC / no embedded chunks / kill switch off → no attachment,
+  output byte-identical. **Gate-caught design decision (2026-12-10):** the
+  first implementation replaced the dense leg with a global chunk scan
+  (`match_article_chunks`, kept for the 10.4 eval); the Phase 5 gate measured
+  Recall@10 0.917 → 0.542 and p95 5.5s — passage matching surfaces primary
+  sources over curated news-coverage targets, a semantic shift the standing
+  recall guardrail defers to 10.4's passage-labelled eval.
 - **RRF fusion (5.2):** `score = sum 1/(rrf_k + rank)` (k=60), deduped by
   article id; rank-based fusion needs no ts_rank/cosine normalisation.
 - **Temporal awareness (5.3):** `parse_temporal_bounds()` extracts explicit

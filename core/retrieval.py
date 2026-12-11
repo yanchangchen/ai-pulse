@@ -13,6 +13,12 @@ Pipeline (Future.md Pillars A & C):
    date/theme bounds *after* an over-fetched ANN scan — HNSW + WHERE filter
    can under-fill LIMIT (Pillar C gotcha), so the filter never rides the
    index scan directly.
+   **Phase 10.3 — passage mode** (``passage_retrieval_enabled``): strictly
+   ADDITIVE — ranking stays byte-identical to the article-level pipeline
+   above; after fusion/decay, ``best_chunks_for_articles`` fetches each
+   returned article's best-matching passage (scoped exact scan over just
+   those articles' chunks) and attaches it to the entry. Missing RPC /
+   empty result / kill switch off → no attachment, output unchanged.
 4. **Reciprocal Rank Fusion** (5.2): ``score = sum 1/(rrf_k + rank)`` across
    legs, deduped by article id. Rank-based fusion needs no score
    normalisation between ts_rank and cosine similarity.
@@ -147,6 +153,8 @@ def rrf_fuse(
     with 1-based ranks; a document found by both legs accumulates both
     contributions. ``chunk_text`` (the eval haystack) is preserved from the
     dense leg and synthesised from title+summary for sparse-only rows.
+    Phase 10.3: fusion is passage-agnostic — passages are attached to the
+    final top-k by ``_attach_passages`` AFTER ranking, never fused.
     """
     merged: Dict[str, Dict] = {}
     for rank, row in enumerate(sparse_rows or [], 1):
@@ -189,6 +197,43 @@ def _age_days(entry: Dict, now: datetime) -> Optional[float]:
     return max(0.0, (now - dt).total_seconds() / 86400.0)
 
 
+def _attach_passages(entries: List[Dict], supabase, query_vector: List[float]) -> None:
+    """Phase 10.3 (strictly additive): attach each entry's best passage.
+
+    ``best_chunks_for_articles`` is a scoped exact scan over ONLY the
+    returned articles' chunks (article_id index; DISTINCT ON keeps the
+    best-matching chunk per article) — milliseconds, not the 26k-row global
+    scan. Ranking, scores, and ``chunk_text`` are never touched; entries
+    whose article has no embedded chunks (tiered sources, backlog) simply
+    keep the teaser evidence. Any failure / missing RPC / non-list response
+    leaves the entries unchanged — passage attachment is never fatal.
+    """
+    ids = [str(e.get("article_id") or e.get("id") or "") for e in entries]
+    ids = [i for i in ids if i]
+    if not ids or not query_vector:
+        return
+    try:
+        rows = supabase.best_chunks_for_articles(query_vector, ids)
+    except Exception as e:
+        logger.warning("Passage attachment failed: %s", e)
+        return
+    # isinstance guard: stub/mock clients return non-lists — no attachment.
+    if not isinstance(rows, list) or not rows:
+        return
+    best: Dict[str, Dict] = {}
+    for row in rows:
+        aid = str(row.get("article_id") or "")
+        if aid and aid not in best and row.get("passage_text"):
+            best[aid] = row
+    for entry in entries:
+        aid = str(entry.get("article_id") or entry.get("id") or "")
+        row = best.get(aid)
+        if row:
+            for key in ("chunk_id", "passage_text", "start_char", "end_char", "chunk_index"):
+                if key in row:
+                    entry[key] = row[key]
+
+
 def hybrid_search(
     query: str,
     supabase=None,
@@ -203,10 +248,13 @@ def hybrid_search(
 
     Returns up to ``top_k`` article dicts in final rank order, each carrying
     ``_rrf_score``, ``_retrieval`` provenance ("hybrid" / "dense" / "sparse"),
-    and ``chunk_text``. Caller-supplied bounds (UI filters) intersect with
-    bounds parsed from the question. Returns ``[]`` when Supabase is
-    unavailable or both legs come back empty — the caller keeps its own
-    fallback chain.
+    and ``chunk_text``. In passage mode (10.3), returned entries ALSO carry
+    their article's best-matching passage when one exists: ``passage_text``,
+    ``chunk_id``, ``start_char``, ``end_char``, ``chunk_index`` — attached
+    after ranking (strictly additive; the Recall@k guardrail is untouched).
+    Caller-supplied bounds (UI filters) intersect with bounds parsed from
+    the question. Returns ``[]`` when Supabase is unavailable or both legs
+    come back empty — the caller keeps its own fallback chain.
     """
     from config.settings import get_retrieval_settings
 
@@ -240,7 +288,10 @@ def hybrid_search(
         sparse = []
 
     # Dense leg: embed the question, then ANN top-k with post-filtered bounds.
+    # Phase 10.3 keeps this leg byte-identical — passages are ATTACHED after
+    # fusion (below), never ranked, so the Recall@k guardrail is untouched.
     dense: List[Dict] = []
+    vectors: List = []
     try:
         from core.embedding import embed_texts
         vectors, _model = embed_texts([query])
@@ -281,4 +332,9 @@ def hybrid_search(
     provenance = "hybrid" if (sparse and dense) else ("dense" if dense else "sparse")
     for entry in fused:
         entry["_retrieval"] = provenance
-    return fused[:top_k]
+    top = fused[:top_k]
+    # Phase 10.3: strictly additive passage attachment — ranking, scores and
+    # chunk_text above are byte-identical with the switch off / RPC missing.
+    if settings.get("passage_retrieval_enabled", True) and vectors:
+        _attach_passages(top, supabase, vectors[0])
+    return top

@@ -179,6 +179,10 @@ local filesystem is wiped on every git push. Accessors:
 `retrieval_dense_candidates` / `retrieval_sparse_candidates` (50 each),
 `retrieval_time_decay_floor` (0.9) and `retrieval_time_decay_halflife_days`
 (180) — gate-tuned so decay is a tie-break, not a filter — the decay applies only to queries without explicit temporal bounds.
+**Phase 10.3:** `passage_retrieval_enabled` (True) attaches each returned
+article's best-matching passage after fusion (`best_chunks_for_articles`,
+strictly additive — ranking unchanged); False / missing RPC / no embedded
+chunks → byte-identical article-level output with teaser evidence only.
 
 ## `config/custom_keywords.json`
 

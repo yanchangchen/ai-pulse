@@ -357,3 +357,223 @@ def test_percentile():
     assert _percentile([], 95) == 0.0
     assert _percentile([100.0], 95) == 100.0
     assert _percentile([1, 2, 3, 4, 5], 95) == 5
+
+
+# ---------------------------------------------------------------------------
+# Phase 10.3 — passage evidence (strictly additive attachment)
+# ---------------------------------------------------------------------------
+
+def _passage_row(aid, sim, idx=0, text=None):
+    text = text if text is not None else f"passage {aid}-{idx}"
+    return {
+        "chunk_id": f"c-{aid}-{idx}", "article_id": aid, "chunk_index": idx,
+        "passage_text": text, "start_char": 10 * idx, "end_char": 10 * idx + len(text),
+        "token_count": 100, "similarity": sim,
+        "title": f"T-{aid}", "summary": "teaser", "theme_name": "Th",
+        "source_name": "Src", "link": "https://x",
+        "published_at": NOW.isoformat(), "run_date": "2026-11-20",
+    }
+
+
+def _article_row(aid, sim=0.8):
+    return {"article_id": aid, "chunk_text": f"text {aid}", "similarity": sim,
+            "title": f"T-{aid}", "summary": "teaser", "run_date": "2026-11-20"}
+
+
+def _passage_sb(best=None, sparse=None, dense=None):
+    sb = _spec_sb(sparse=sparse, dense=dense)
+    sb.best_chunks_for_articles.return_value = best
+    return sb
+
+
+def test_passage_attached_when_enabled():
+    sb = _passage_sb(best=[_passage_row("b", 0.9)], dense=[_article_row("b")])
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb, settings={"retrieval_time_decay_floor": 1.0})
+    # The article-level leg still does the ranking (guardrail untouched).
+    sb.match_article_embeddings.assert_called_once()
+    assert len(out) == 1
+    assert out[0]["passage_text"] == "passage b-0"
+    assert out[0]["chunk_id"] == "c-b-0"
+    assert out[0]["start_char"] == 0 and out[0]["chunk_index"] == 0
+    assert out[0]["_retrieval"] == "dense"
+    assert out[0]["chunk_text"] == "text b"  # eval haystack unchanged
+
+
+def test_ranking_byte_identical_on_vs_off():
+    dense = [_article_row("a", 0.9), _article_row("b", 0.8)]
+    sparse = [{"id": "b", "title": "T-b", "summary": "teaser"}]
+    sb_on = _passage_sb(best=[_passage_row("a", 0.95), _passage_row("b", 0.9)],
+                        sparse=sparse, dense=dense)
+    sb_off = _passage_sb(best=[_passage_row("a", 0.95)], sparse=sparse, dense=dense)
+    with _embeddings_ok():
+        on = hybrid_search("q", supabase=sb_on, settings={"retrieval_time_decay_floor": 1.0})
+        off = hybrid_search("q", supabase=sb_off,
+                            settings={"passage_retrieval_enabled": False,
+                                      "retrieval_time_decay_floor": 1.0})
+    sb_off.best_chunks_for_articles.assert_not_called()
+    aid = lambda e: e.get("article_id") or e.get("id")
+    assert [aid(e) for e in on] == [aid(e) for e in off]
+    for a, b in zip(on, off):
+        for field in ("_rrf_score", "_retrieval", "chunk_text", "title"):
+            assert a[field] == b[field]
+        assert "passage_text" not in b
+    # b wins RRF (found by both legs); both get their passages attached.
+    assert aid(on[0]) == "b" and on[0]["passage_text"] == "passage b-0"
+    assert on[1]["passage_text"] == "passage a-0"
+
+
+def test_passage_rpc_missing_skips_attachment():
+    sb = _passage_sb(best=None, dense=[_article_row("b")])
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb)
+    sb.match_article_embeddings.assert_called_once()
+    assert len(out) == 1 and "passage_text" not in out[0]
+
+
+def test_passage_rpc_empty_skips_attachment():
+    sb = _passage_sb(best=[], dense=[_article_row("b")])
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb)
+    assert len(out) == 1 and "passage_text" not in out[0]
+
+
+def test_passage_rpc_exception_never_fatal():
+    sb = _passage_sb(dense=[_article_row("b")])
+    sb.best_chunks_for_articles.side_effect = RuntimeError("rpc gone")
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb)
+    assert len(out) == 1 and out[0]["_retrieval"] == "dense"
+    assert "passage_text" not in out[0]
+
+
+def test_passage_rpc_non_list_ignored():
+    sb = _passage_sb(dense=[_article_row("b")])
+    sb.best_chunks_for_articles.return_value = MagicMock()  # stub sentinel
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb)
+    assert len(out) == 1 and "passage_text" not in out[0]
+
+
+def test_passage_kill_switch_skips_rpc():
+    sb = _passage_sb(best=[_passage_row("b", 0.9)], dense=[_article_row("b")])
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb,
+                            settings={"passage_retrieval_enabled": False,
+                                      "retrieval_time_decay_floor": 1.0})
+    sb.best_chunks_for_articles.assert_not_called()
+    sb.match_article_embeddings.assert_called_once()
+    assert out[0]["article_id"] == "b" and "passage_text" not in out[0]
+
+
+def test_attachment_scoped_to_returned_top_k():
+    dense = [_article_row("a", 0.9), _article_row("b", 0.8), _article_row("c", 0.7)]
+    sb = _passage_sb(best=[_passage_row("a", 0.95)], dense=dense)
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb, top_k=2,
+                            settings={"retrieval_time_decay_floor": 1.0})
+    args = sb.best_chunks_for_articles.call_args.args
+    assert args[1] == ["a", "b"]  # only the returned entries' ids
+    assert len(out) == 2
+    assert out[0]["passage_text"] == "passage a-0"
+    assert "passage_text" not in out[1]  # no chunk row for b
+
+
+def test_sparse_only_entry_gets_passage():
+    sb = _passage_sb(best=[_passage_row("s", 0.9)],
+                     sparse=[{"id": "s", "title": "T-s", "summary": "teaser"}])
+    with _embeddings_ok():
+        out = hybrid_search("q", supabase=sb, settings={"retrieval_time_decay_floor": 1.0})
+    assert out[0]["_retrieval"] == "sparse"
+    assert out[0]["passage_text"] == "passage s-0"
+
+
+def test_no_embeddings_skips_attachment():
+    sb = _passage_sb(best=[_passage_row("s", 0.9)],
+                     sparse=[{"id": "s", "title": "T-s", "summary": "teaser"}])
+    with _no_embeddings():
+        out = hybrid_search("q", supabase=sb)
+    sb.best_chunks_for_articles.assert_not_called()
+    assert len(out) == 1 and "passage_text" not in out[0]
+
+
+def test_rrf_fuse_is_passage_agnostic():
+    # Fusion never carries passage fields — attachment happens after ranking.
+    sparse = [{"id": "x", "title": "X", "summary": "teaser"}]
+    dense = [_passage_row("x", 0.9)]
+    fused = rrf_fuse(sparse, dense, k=60)
+    assert len(fused) == 1
+    assert fused[0]["_rrf_score"] == pytest.approx(2.0 / 61)
+    assert "passage_text" not in fused[0]
+    assert "chunk_id" not in fused[0]
+
+
+def test_rrf_sparse_only_has_no_passage():
+    fused = rrf_fuse([{"id": "s", "title": "T", "summary": "S"}], [], k=60)
+    assert "passage_text" not in fused[0]
+
+
+def test_passage_settings_defaults():
+    from config.settings import get_retrieval_settings
+    s = get_retrieval_settings()
+    assert s["passage_retrieval_enabled"] is True
+    assert "retrieval_passage_candidates" not in s  # dropped with the global-scan leg
+
+
+def test_normalise_article_carries_passage_keys():
+    from core.sage_agent import _normalise_article
+    out = _normalise_article(_passage_row("a", 0.9))
+    assert out["passage_text"] == "passage a-0"
+    assert out["chunk_id"] == "c-a-0"
+    assert out["start_char"] == 0
+    assert out["chunk_index"] == 0
+    assert out["_date"] == "2026-11-28"  # published_at wins over run_date
+
+
+def test_match_article_chunks_client_params_and_degradation():
+    sb = SupabaseManager.__new__(SupabaseManager)
+    sb.available = True
+    sb.client = MagicMock()
+    rows = [_passage_row("a", 0.9)]
+    sb.client.rpc.return_value.execute.return_value.data = rows
+    out = sb.match_article_chunks([0.0] * 768, match_count=20,
+                                  date_from="2026-08-01", theme_filter="Th")
+    assert out == rows
+    name, params = sb.client.rpc.call_args.args
+    assert name == "match_article_chunks"
+    assert params["match_count"] == 20
+    assert params["date_from"] == "2026-08-01"
+    assert params["theme_filter"] == "Th"
+    assert "date_to" not in params  # unset bounds are not sent
+    # RPC failure → None (caller degrades to the article-level leg).
+    sb.client.rpc.side_effect = RuntimeError("missing function")
+    assert sb.match_article_chunks([0.0] * 768) is None
+    # Unavailable / empty embedding → None without touching the client.
+    sb.available = False
+    assert sb.match_article_chunks([0.0] * 768) is None
+
+
+def test_best_chunks_for_articles_client_params_and_degradation():
+    sb = SupabaseManager.__new__(SupabaseManager)
+    sb.available = True
+    sb.client = MagicMock()
+    rows = [_passage_row("a", 0.9)]
+    sb.client.rpc.return_value.execute.return_value.data = rows
+    out = sb.best_chunks_for_articles([0.0] * 768, ["a", "b"])
+    assert out == rows
+    name, params = sb.client.rpc.call_args.args
+    assert name == "best_chunks_for_articles"
+    assert params["article_ids"] == ["a", "b"]
+    assert params["query_embedding"] == [0.0] * 768
+    # RPC failure → None (caller skips attachment; ranking already final).
+    sb.client.rpc.side_effect = RuntimeError("missing function")
+    assert sb.best_chunks_for_articles([0.0] * 768, ["a"]) is None
+    # Unavailable / empty embedding / empty ids → None without a client call.
+    sb.client.rpc.reset_mock()
+    sb.client.rpc.side_effect = None
+    sb.available = False
+    assert sb.best_chunks_for_articles([0.0] * 768, ["a"]) is None
+    sb.available = True
+    assert sb.best_chunks_for_articles([], ["a"]) is None
+    assert sb.best_chunks_for_articles([0.0] * 768, []) is None
+    sb.client.rpc.assert_not_called()

@@ -6,6 +6,55 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-11 — Phase 10.3: citations you can open, and the gates that made us earn them
+
+Labels: retrieval, sage, evals, supabase
+
+**The short version**: Sage now answers with the article's *exact words*. Every evidence brief can carry a verbatim passage excerpt, the UI popover shows the supporting span, and the stored offsets are checked against the article body character-for-character. The twist: the first version of this feature failed its own gates so badly we rebuilt it — and the citation gate then took three runs and two fix loops to pass honestly. Final score: **96.0% citation support on 50 human-checked claims**, with retrieval recall *unchanged to three decimal places*.
+
+### The design rule that saved the feature: strictly additive
+
+The tempting design was obvious: search the passages directly, return the best-matching paragraph, done. We built that first. The standing retrieval gate — 24 questions with labelled target articles — caught it immediately:
+
+```
+REPLACE the article ranking with passage ranking
+  Recall@10:  0.917 → 0.542        ← primary sources outrank the curated
+                                     news coverage the questions target
+  p95:        1.99s → 5.5s         ← cold scans over 26k passages
+  context:    same passage ×5      ← re-ingested article copies share a link
+
+ATTACH passages after the unchanged article ranking
+  Recall@10:  0.917 → 0.917        ← Δ0.00 on every single question
+  p95:        1989.5ms             ← scoped RPC, milliseconds per query
+  context:    0 duplicates         ← render-time guard, skips cost no budget
+```
+
+Ranking stays byte-identical to Phase 5. After fusion, a scoped RPC (`best_chunks_for_articles`, `DISTINCT ON` over the article-id index) hands each returned article its best passage. A kill switch (`passage_retrieval_enabled`) turns the whole layer off without touching retrieval. The global passage scan stays in the database — but only as an instrument for the 10.4 evaluation, never in the runtime path.
+
+The lesson generalises: **a new evidence layer should change what the model sees, not which articles win.** Let the eval prove a ranking change deserves to ship; don't smuggle it in with a feature.
+
+### The citation gate: three runs, two honest failures
+
+Passing retrieval gates wasn't enough — 10.3's contract says a human must check 50 sampled claims against the exact evidence the reply cited. The harness extracts atomic claims *with their citations as written*, resolves each cite to the passage/brief/rollup the reply actually saw, and judges claim-vs-cited-evidence. Judge verdicts are only pre-verdicts; the human has the final word. That mattered:
+
+- **Run 3 — the human overruled the judge.** 94.4% judge support, but one override sank it to 88%: a model-release fact the monthly rollup fully backed, except the answer had dropped the rollup's own *"promises significant throughput gains"* clause — the one phrase connecting it to the compute-constraints question. Backed, but not *relevantly* backed. We tightened the standard (supported requires question-relevant support) and added a persona rule: keep the source's question-link clause when condensing; drop facts with no connection to what was asked.
+- **Run 4 — the harness was the bug.** 89.8% pre-verdict, but diagnosis showed 7 of 10 failures were our own instrumentation: compound cites `[A; B]` the resolver couldn't parse; legitimate milestone cites (`[Elastic Blog · 2026-10-03]`) it couldn't see because it only checked article briefs, never rollup milestone lines or the daily run blocks that name the source; and a relevance rule that penalised *explicitly framed* partial answers ("Amazon (not Meta)…" — the framing **is** the link). Fixed the resolver and the judge. Bonus correction: a detail we'd diagnosed as hallucination in earlier runs ("routes flagged prompts to Opus 4.8") turned out to be verbatim in the July Governance rollup — the defect was stating it *uncited*, not inventing it.
+- **Run 5 — pass, with a standard worth keeping.** 95.3% all-claims / 98.8% cited-only pre-verdict; human check **48/50 = 96.0%**. The remaining judgment call settled the **per-fact-within-the-reply** standard: a Direct Answer sentence whose fact is cited in the Evidence section is supported — cite-or-drop applies to facts, not sentences. The two genuine defects left (a wrong-date citation, an implied-not-stated sequencing) stay on the record for 10.4.
+
+### The numbers
+
+- gate8 macro faithfulness: **1.000 (8/8)** after the persona fix (0.975 before it; same-day control 0.950)
+- Retrieval: Recall@10 **0.917 = control**, Δ0.00 on all 24 questions; p95 **1989.5ms** (budget 3s)
+- Context budget: **+1.11% mean, +6.60% max** (budget 10%); duplicate passages: **0**
+- Offset integrity: every cited chunk's text equals `content_text[start:end]` — exact, every run
+- Citation support: **96.0%** human-checked (gate ≥90%); refusals on unanswerable entity questions stayed clean refusals
+
+### Result
+
+Phase 10.3 is closed. "What exactly did they say?" is now answerable with a quote you can open, and every quality claim above survived a gate that was allowed to say no — twice. Next: 10.4, the passage-labelled evaluation that proves the improvement and guards what comes after.
+
+---
+
 ## 2026-12-10 — Phase 10.2: the archive learns to quote, not paraphrase
 
 Labels: retrieval, pipeline, supabase, explainer

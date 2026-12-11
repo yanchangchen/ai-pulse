@@ -39,6 +39,8 @@ Run in the SQL Editor, roughly in order:
 17. `supabase_migration_article_content.sql` — `articles.content_text` / `content_status` / `content_fetched_at` / `extractor` / `content_error` / `content_attempts`, the `get_articles_for_content_backfill` RPC, and the `v_content_status_counts` view (Phase 10.1 full-text acquisition). Apply before running `python backfill_content.py`; pre-migration deployments degrade to no content acquisition (the pipeline step is a no-op). **Applied 2026-12-04; backlog drained (full 6,974 · summary_only 112 · failed 314 · pending 0).**
 18. `supabase_migration_article_chunks.sql` — `article_chunks` (Phase 10.2 passage chunks): `UNIQUE(article_id, chunk_index)`, exact `start_char`/`end_char` offsets into `articles.content_text` (never re-normalise), `context_prefix`, `embedding halfvec(768)`, `run_date`/`article_id`/partial-unembedded indexes; RPCs `get_articles_for_chunk_backfill` (server-side `p_skip_sources` source tiering — the storage-gate policy, `CHUNK_SKIP_SOURCES`) and `get_unembedded_chunks`; view `v_chunk_backlog`. There is deliberately **no `embed_text` column** — the embedded string is derived via `core.chunker.compose_chunk_embed_text(context_prefix, text, CHUNK_EMBED_MAX_CHARS)` at embed/re-embed time (≈1.5KB/row saved against the 12-month ≤300MB gate). **No HNSW index** (deferred 2026-12-04 at the gate: ~2KB/embedded row projected ≈420MB/12mo; 10.3 uses exact-ranked scans until rows >~150k or p95 >300ms, then prefer binary-quantize + halfvec rerank). Apply before `python backfill_chunks.py`; pre-migration deployments no-op the chunk steps. **Applied 2026-12-04; CLOSED 2026-12-10 — 26,465 chunks over 4,909 articles, embedding backlog 0, 100% `@cf/baai/bge-base-en-v1.5`, 0 over-cap rows.**
 
+19. `supabase_migration_passage_retrieval.sql` — Phase 10.3 passage evidence, two RPCs returning the exact passage (`passage_text` + `start_char`/`end_char` offsets into `articles.content_text`) joined with article metadata. **`best_chunks_for_articles` is the runtime path** (added 2026-12-10): scoped exact scan over ONLY the retrieved articles' chunks (`article_id` index, `DISTINCT ON` keeps each article's best-matching chunk) — strictly additive, ranking never depends on it. **`match_article_chunks`** is the global top-k exact-ranked scan (no ANN over-fetch — HNSW deferred; bounds filter on `c.run_date`), kept for the 10.4 passage-recall eval, NOT called at runtime. Only embedded chunks participate. Pre-migration deployments skip passage attachment — retrieval never breaks while pending. **Global RPC applied 2026-12-06 (smoke: 6/8 hits passage-grounded; scan 270ms @ ~17k rows); scoped RPC applied 2026-12-10 after the retrieval gate caught the replace-the-leg design (Recall@10 0.917→0.542, p95 5.5s).**
+
 ## `llm_calls`
 
 Append-only Model Gateway call log (see `core/ai_gateway/call_log.py`): every completed
@@ -106,6 +108,14 @@ re-embed runbook: [docs/EMBEDDING_PROVIDERS.md](EMBEDDING_PROVIDERS.md).
 the `match_article_embeddings` dense leg via Reciprocal Rank Fusion, parses
 temporal bounds from the question, and applies bounded time-decay only to
 unbounded queries. See [docs/ARCHITECTURE.md](ARCHITECTURE.md#hybrid-retrieval-phase-5--coreretrievalpy).
+
+**Phase 10.3 — passage mode (strictly additive):** with
+`passage_retrieval_enabled`, hybrid ranking stays byte-identical to Phase 5;
+after fusion, `best_chunks_for_articles` (scoped exact scan over the returned
+articles' chunks) attaches each article's best-matching passage
+(`passage_text` + offsets + `chunk_id`) to the entries feeding Sage's evidence
+briefs and the UI popover. Missing RPC / no embedded chunks / kill switch
+off → no attachment, output unchanged.
 
 `theme_first_seen` (one row per theme: `first_seen_date`, `first_seen_run_id`,
 `evidence_summary`) is maintained at ingest by `record_theme_first_seen()`

@@ -1462,6 +1462,71 @@ class SupabaseManager:
             logger.warning(f"match_article_embeddings RPC failed: {e}")
             return None
 
+    def match_article_chunks(
+        self,
+        query_embedding: List[float],
+        match_count: int = 150,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        theme_filter: Optional[str] = None,
+    ) -> Optional[List[Dict]]:
+        """GLOBAL dense passage lookup over article_chunks (Phase 10.3/10.4).
+
+        Returns top-k cosine-similar chunks, each carrying the exact passage
+        (``passage_text`` + ``start_char``/``end_char`` offsets into
+        ``articles.content_text``) joined with article metadata. The RPC is
+        an exact-ranked scan over ALL embedded chunks (HNSW deferred by the
+        10.2 storage gate), so bounds filter directly — no ANN over-fetch.
+        NOT the runtime retrieval path: 10.3 ships strictly additive, so
+        ``hybrid_search`` ranks with ``match_article_embeddings`` and attaches
+        passages via ``best_chunks_for_articles`` (scoped, indexed). This
+        global scan serves the 10.4 passage-recall eval and ad-hoc probes.
+        ``None`` when unavailable or the RPC is missing.
+        """
+        if not self.available or not query_embedding:
+            return None
+        try:
+            params = {"query_embedding": query_embedding, "match_count": match_count}
+            if date_from:
+                params["date_from"] = date_from
+            if date_to:
+                params["date_to"] = date_to
+            if theme_filter:
+                params["theme_filter"] = theme_filter
+            response = self.client.rpc("match_article_chunks", params).execute()
+            return response.data if isinstance(response.data, list) else None
+        except Exception as e:
+            logger.warning(f"match_article_chunks RPC failed: {e}")
+            return None
+
+    def best_chunks_for_articles(
+        self,
+        query_embedding: List[float],
+        article_ids: List[str],
+    ) -> Optional[List[Dict]]:
+        """Best-matching passage per article (Phase 10.3 runtime path).
+
+        Scoped exact scan over ONLY the given articles' embedded chunks
+        (``article_id`` index; SQL ``DISTINCT ON`` keeps each article's
+        closest chunk) — milliseconds at any archive size, unlike the
+        global ``match_article_chunks`` scan. Returns rows with the same
+        shape (``passage_text`` + exact ``content_text`` offsets + article
+        metadata). ``None`` when unavailable, the RPC is missing, or the
+        call fails — the caller simply skips passage attachment (ranking
+        is already final; attachment is strictly additive, never fatal).
+        """
+        if not self.available or not query_embedding or not article_ids:
+            return None
+        try:
+            response = self.client.rpc("best_chunks_for_articles", {
+                "query_embedding": query_embedding,
+                "article_ids": list(article_ids),
+            }).execute()
+            return response.data if isinstance(response.data, list) else None
+        except Exception as e:
+            logger.warning(f"best_chunks_for_articles RPC failed: {e}")
+            return None
+
     def match_articles_fts(
         self,
         query: str,

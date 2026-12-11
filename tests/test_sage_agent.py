@@ -1605,3 +1605,126 @@ class TestParseReplyCitations:
     def test_empty_and_non_citations(self):
         assert parse_reply_citations("") == {"runs": [], "months": []}
         assert parse_reply_citations("[T · Run not-a-date]")["runs"] == []
+
+
+class TestPassageRendering:
+    """Phase 10.3 — verbatim passage excerpts in Tier-1 evidence briefs."""
+
+    def _row(self, **kw):
+        row = {"theme_name": "Th", "title": "Title", "summary": "teaser summary",
+               "source_name": "Src", "_date": "2026-11-20", "link": "https://x"}
+        row.update(kw)
+        return row
+
+    def test_passage_replaces_teaser_snippet(self):
+        from core.sage_agent import _render_article_section
+        passage = "The model scored 91.2% on the benchmark. " * 10
+        section, rendered = _render_article_section(
+            [self._row(passage_text=passage, chunk_id="c1",
+                       start_char=5, end_char=95, chunk_index=2)], 5000)
+        assert "Passage (verbatim excerpt):" in section
+        assert "teaser summary" not in section
+        assert rendered[0]["passage_text"].startswith("The model scored")
+        assert rendered[0]["chunk_id"] == "c1"
+        assert rendered[0]["start_char"] == 5
+        assert rendered[0]["end_char"] == 95
+        assert rendered[0]["chunk_index"] == 2
+        assert rendered[0]["link"] == "https://x"
+
+    def test_passage_excerpt_bounded(self):
+        from core.sage_agent import _render_article_section, ARTICLE_PASSAGE_SNIPPET_CHARS
+        passage = "Sentence number one here. " * 200
+        _, rendered = _render_article_section([self._row(passage_text=passage)], 8000)
+        assert len(rendered[0]["passage_text"]) <= ARTICLE_PASSAGE_SNIPPET_CHARS + 1
+        assert rendered[0]["passage_text"].endswith("…")
+
+    def test_no_passage_byte_identical_legacy(self):
+        from core.sage_agent import _render_article_section
+        section, rendered = _render_article_section([self._row()], 5000)
+        assert " — teaser summary" in section
+        assert "Passage" not in section
+        assert "passage_text" not in rendered[0]
+        assert rendered[0]["snippet"] == "teaser summary"
+
+    def test_empty_passage_falls_back_to_summary(self):
+        from core.sage_agent import _render_article_section
+        section, rendered = _render_article_section([self._row(passage_text="")], 5000)
+        assert " — teaser summary" in section
+        assert "passage_text" not in rendered[0]
+
+    def test_mixed_passage_and_teaser_rows(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(title="WithPassage", passage_text="verbatim words"),
+                self._row(title="TeaserOnly")]
+        section, rendered = _render_article_section(rows, 5000)
+        assert "Passage (verbatim excerpt): verbatim words" in section
+        assert " — teaser summary" in section
+        assert rendered[0]["passage_text"] == "verbatim words"
+        assert "passage_text" not in rendered[1]
+
+    def test_passage_blocks_respect_budget(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(title=f"Article {i}", passage_text="Long passage sentence. " * 100)
+                for i in range(20)]
+        section, rendered = _render_article_section(rows, 3000)
+        assert len(section) <= 3000
+        assert len(rendered) < 20
+        for a in rendered:
+            assert a["title"] in section
+
+
+class TestPassageDuplicateGuard:
+    """Phase 10.3 gate — no duplicate passages in context.
+
+    The archive stores the same article as separate rows across runs (same
+    link, different article ids), so identical verbatim passages can arrive
+    on several rows; retrieval dedupes by article id only. The render-time
+    guard keeps the highest-ranked passage brief per link and per excerpt
+    text, without touching the legacy teaser path.
+    """
+
+    def _row(self, **kw):
+        row = {"theme_name": "Th", "title": "Title", "summary": "teaser summary",
+               "source_name": "Src", "_date": "2026-11-20", "link": "https://x"}
+        row.update(kw)
+        return row
+
+    def test_same_link_same_passage_renders_once(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(chunk_id=f"c{i}", passage_text="Identical verbatim sentence.")
+                for i in range(4)]
+        section, rendered = _render_article_section(rows, 8000)
+        assert len(rendered) == 1
+        assert section.count("Passage (verbatim excerpt):") == 1
+        assert rendered[0]["chunk_id"] == "c0"  # highest-ranked wins
+
+    def test_same_link_different_passages_renders_once(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(chunk_id="c0", passage_text="Best matching passage."),
+                self._row(chunk_id="c1", passage_text="A different chunk of the same article.")]
+        _, rendered = _render_article_section(rows, 8000)
+        assert len(rendered) == 1
+        assert rendered[0]["chunk_id"] == "c0"
+
+    def test_different_links_identical_passage_renders_once(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(link="https://a", passage_text="Syndicated identical text."),
+                self._row(link="https://b", passage_text="Syndicated identical text.")]
+        _, rendered = _render_article_section(rows, 8000)
+        assert len(rendered) == 1
+        assert rendered[0]["link"] == "https://a"
+
+    def test_duplicate_skips_consume_no_budget(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(chunk_id="c0", passage_text="Same text."),
+                self._row(chunk_id="c1", passage_text="Same text.")]
+        rows += [self._row(link=f"https://d{i}", title=f"D{i}",
+                           passage_text=f"Distinct passage number {i}.") for i in range(5)]
+        _, rendered = _render_article_section(rows, 8000)
+        assert len(rendered) == 6  # the duplicate cost nothing
+
+    def test_teaser_duplicate_links_keep_legacy_behaviour(self):
+        from core.sage_agent import _render_article_section
+        rows = [self._row(title="T1"), self._row(title="T2")]  # same link, no passages
+        _, rendered = _render_article_section(rows, 8000)
+        assert len(rendered) == 2  # pre-10.3 duplicate-link teaser pattern untouched

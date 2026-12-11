@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **10.1 closed 2026-12-04; 10.2 closed 2026-12-10** (26,465 passages over 4,909 articles, backlog 0); 10.3–10.4 next.
+**Status:** planned 2026-12-03. **10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11** (passage retrieval strictly additive; citation gate 96.0% human-checked, gate8 1.000); 10.4 next.
 **Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
@@ -139,8 +139,35 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > enforcement pass, and the 9 affected articles were re-chunked. The
 > Cloudflare free tier empirically allows ≈2.5–2.9M input tokens/day
 > (≈5–6k chunks), so the one-time drain ran over six days on a 2-hourly
-> resumable top-up; steady-state ingest uses ~3% of that. 10.3–10.4 not
-> started.
+> resumable top-up; steady-state ingest uses ~3% of that.
+> **10.3 CLOSED (2026-12-11).** Passage retrieval shipped **strictly
+> additive** (§14): ranking byte-identical to Phase 5; after fusion, the
+> scoped `best_chunks_for_articles` RPC (`DISTINCT ON article_id`,
+> milliseconds) attaches each returned article's best passage;
+> verbatim-excerpt briefs (700 chars), persona passage rule, 📄 popover
+> quotes, render-time duplicate guard (re-ingested copies share links),
+> kill switch `passage_retrieval_enabled`. The first landing (2026-12-06)
+> REPLACED the dense leg with a global passage scan — the gates caught it
+> (Recall@10 0.917→0.542, p95 5.5s, passages duplicated ×5) and forced the
+> additive redesign; the global `match_article_chunks` RPC stays for the
+> 10.4 eval only. **Gates:** retrieval PASSED (Recall@10 0.917 = control,
+> Δ0.00 on all 24; p95 1989.5ms ≤ 3s); gate8 PASSED 0.975 (8/8) vs same-day
+> control 0.950, then **1.000 (8/8)** after the persona fix; budget PASSED
+> (mean +1.11%, max +6.60% ≤ 10%); zero duplicate passages; offsets exact;
+> §15.3 smoke recorded. **Citation gate (50 human-checked claims): PASS
+> 48/50 = 96.0%** after two fix loops — run 3 failed 44/50 (human override:
+> a backed fact whose question-link was dropped counts against), fixed via
+> a persona relevance rule + tightened judge standard; run 4 exposed
+> harness artifacts (compound cites, milestone/dated-source resolution,
+> relevance over-penalisation of explicitly-framed scope evidence) —
+> resolver + judge fixed; run 5: 95.3% all / 98.8% cited-only pre-verdict,
+> human check 96.0% under the **per-fact-within-the-reply** standard (a
+> Direct Answer sentence whose fact is cited in Evidence is supported).
+> Genuine defects retained: q07 sequencing partial, m04 wrong-date
+> misattribution. **10.4 findings:** q02/q10/q18 milestone-biased query
+> drift (pre-existing Phase 6.2); automate per-fact resolution;
+> claim-level relevance metric; passage-labelled eval. Full notes:
+> docs/ROADMAP_HISTORY.md.
 
 ### Deliverables
 
@@ -397,14 +424,12 @@ A phase is done when:
 
 ---
 
-## 15. Immediate next actions (10.3 → 10.4)
+## 15. Immediate next actions (10.4)
 
-1. **Passage retrieval (10.3, ~1–2 days):** add a passage RPC over `article_chunks` using an exact-ranked cosine scan (no HNSW at current scale — see the 10.2 gate); fuse with FTS by article, preserving each article's best-scoring passage.
-2. **Passage citations (10.3, ~1–2 days):** carry `chunk_id` + `start_char`/`end_char` through RRF and `_select_articles`/`build_wiki_context`; render the excerpt in Sage evidence and highlight the exact span; verify the context-budget growth stays ≤10%.
-3. **Retrieval smoke + budget check (10.3):** five multi-month questions; confirm no duplicate passages in context and p95 ≤3s.
-4. **Seed the passage eval set (10.4, ½ day):** 10 hand-labelled questions with gold articles **and** passages; expand to 80–100, then record baseline Recall@10 (article + passage) and nDCG@10.
-5. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
-6. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
+1. **10.3 done (2026-12-11):** passage retrieval + citations shipped strictly additive; all gates passed (citation support 96.0% human-checked). Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+2. **Seed the passage eval set (10.4, ½ day):** 10 hand-labelled questions with gold articles **and** passages; expand to 80–100, then record baseline Recall@10 (article + passage) and nDCG@10. Fold in the 10.3 findings: q02/q10/q18 milestone-biased query drift (entity questions reach raw hybrid top-15 but not the assembled context), automate the per-fact citation resolution in `eval_citation_support.py`, and add a claim-level relevance metric.
+3. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
+4. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 
 ---
 

@@ -774,6 +774,112 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
 
 ---
 
+## Phase 10.3 — Passage retrieval & citations *(closed 2026-12-11)*
+
+**What shipped (strictly additive, §14 contract).** Ranking stays
+byte-identical to Phase 5 hybrid retrieval. After RRF fusion,
+`_attach_passages` (core/retrieval.py) calls the NEW scoped RPC
+`best_chunks_for_articles(query_embedding, article_ids)` —
+`DISTINCT ON (article_id)` over the `article_id` index, milliseconds —
+and attaches each returned article's best passage (`chunk_id`,
+`passage_text`, `start_char`, `end_char`, `chunk_index`). Fusion itself
+is passage-agnostic. `build_wiki_context`/`_normalise_article` carry the
+passage keys; `_render_article_section` renders a bounded VERBATIM
+excerpt (`ARTICLE_PASSAGE_SNIPPET_CHARS = 700`) with a render-time
+duplicate guard (same excerpt text OR same link → skip; skipped rows
+consume no budget; teaser-only briefs keep legacy behaviour). Persona
+passage rule: ground specific claims in the passage text, quote
+directly, never attribute wording the passage doesn't contain. The 📄
+evidence popover quotes the exact span (pages/11_Sage.py). Kill switch:
+`passage_retrieval_enabled` (default True). The global
+`match_article_chunks` scan RPC is retained **for the 10.4 eval only**,
+not runtime. Migration: `supabase_migration_passage_retrieval.sql`
+(applied in the SQL editor 2026-12-10; 255ms, one row per article).
+
+**The gate-caught redesign.** The first landing (2026-12-06) REPLACED
+the article-level dense leg with the global passage scan and collapsed
+to best passages before RRF. The Phase 5 retrieval gate caught it:
+Recall@10 **0.917 → 0.542** (passage matching surfaces primary sources
+over the curated news-coverage targets — e.g. q02 "Introducing Falcon
+ASR" outranks the MarkTechPost WER-numbered coverage) and p95
+**5.5s > 3s** (cold 26k-row global scans). The budget harness found the
+same verbatim passage rendered up to ×5 (re-ingested article copies are
+separate rows sharing a link; per-article-id collapse doesn't catch
+them). Redesigned to the additive attachment above; re-gated clean.
+
+**Gate verdicts (shipping code).**
+- Retrieval (Phase 5 gate, 24 questions): Recall@10 **0.917 = 0.917**
+  control (Δ0.00 on every question); p95 **1989.5ms ≤ 3000ms**. PASSED.
+- gate8: **0.975 (8/8)** vs same-day pre-change control 0.950 (Phase 9
+  stash→gate→restore→gate methodology; run history
+  0.900/0.950/0.900/0.950/0.975 confirms pointwise-judge variance) and
+  live rolling baseline 0.600 (n=20). After the persona relevance fix:
+  **1.000 (8/8)** vs baseline 0.625. PASSED.
+- Context budget: mean **+1.11%**, max **+6.60%** (≤10%). PASSED.
+- Duplicate passages in context: **0**. Offset integrity: exact on every
+  check (5/5, 13/13, 7/7, 11/11, 9/9 across runs). §15.3 five-macro
+  smoke recorded (passage briefs present in all five contexts).
+
+**Citation-support gate — the two fix loops.** Harness:
+`eval_citation_support.py` (18 questions = 8 macro + 10 entity; claim
+extraction with governing-citation rule → citation resolution chain →
+claim-vs-cited-evidence judging via the EVALUATE route; conservative
+definition: uncited/unresolved = unsupported; cited-only rate reported
+alongside; stratified 50-claim human audit sheet, seed 103; reply +
+evidence payloads saved per question; offsets verified programmatically).
+- Runs 1–2 (2026-12-10): harness fidelity fixes — resolver missed
+  `[Theme · Source · Date]` headers, extractor counted refusal
+  meta-statements, JSON truncation, bare `[Source]` secondary
+  attributions and `[Theme · Run YYYY-MM]` shorthand unresolved.
+- Run 3: **94.4% all / 98.8% cited-only** pre-verdict. **Human check
+  FAILED 44/50 = 88.0%**: one override (C36, m05) — a tier3-backed
+  model-release fact whose compute-relevance clause ("promises
+  significant throughput gains") was dropped in condensing. Standard
+  tightened: *supported requires question-relevant support*; persona
+  rule added (keep the source's question-link clause; drop facts with
+  no connection to the question's axis).
+- Run 4: 89.8% pre-verdict — diagnosis showed **7 of 10 failures were
+  harness/judge artifacts**: compound cites `[A; B]` mis-resolved;
+  legitimate milestone/dated-source cites (`[Elastic Blog ·
+  2026-10-03]`, `[Latent.Space · 2026-10-15]`) unresolved because the
+  resolver only checked article briefs, not rollup milestone lines or
+  Tier-2 run blocks that name the source; the relevance rule
+  over-penalised explicitly-framed scope evidence in persona-mandated
+  partial answers (q12 "Amazon (not Meta)…"). Fixed: compound
+  splitting, `_resolve_milestone` (tier3 milestone lines + tier2
+  named-source run blocks), judge sees the ANSWER and the claim
+  as-stated. Also corrected an earlier misdiagnosis: q07's "Opus 4.8
+  routing" was **never a fabrication** — the July Governance rollup
+  states it verbatim; runs 3–4 stated it uncited (compliance defect).
+- Run 5: **95.3% all / 98.8% cited-only** pre-verdict (85 claims;
+  passage 15/15, tier2 17/17, tier3 32/32). **Human check PASSED
+  48/50 = 96.0%** under the **per-fact-within-the-reply** standard
+  (user decision): a Direct Answer sentence whose fact is cited
+  elsewhere in the same reply is supported — C05/C10 (q16 "Lao"/"93%",
+  quoted verbatim in the cited Evidence passage) overridden to
+  supported; C15 (q07) to partial ("before lifting export controls"
+  sequencing implied, not stated); C36 (m04 $2.5T figure cited to the
+  wrong-dated MIT Tech Review article) partial confirmed.
+- Genuine defects retained for 10.4: q07 sequencing partial; m04
+  wrong-date misattribution. q02/q10/q18 refusals are the pre-existing
+  Phase 6.2 milestone-biased query drift (entity questions reach raw
+  hybrid top-15 but not the assembled context) — a 10.4 retrieval
+  finding, not a 10.3 regression.
+
+**10.4 hand-off:** passage-labelled eval (the global scan RPC is ready);
+automate per-fact citation resolution in the harness; claim-level
+relevance metric; milestone-biased query drift on entity questions.
+
+**Files:** core/retrieval.py, core/sage_agent.py, core/supabase_client.py,
+config/settings.py, pages/11_Sage.py, eval_citation_support.py (new),
+supabase_migration_passage_retrieval.sql (new),
+eval_sets/citation_support_10_3_audit.md (new, human-checked),
+tests/test_retrieval.py, tests/test_sage_agent.py,
+tests/test_sage_pipeline.py; docs ARCHITECTURE/SAGE/SUPABASE/
+CONFIGURATION/ROADMAP_V2 updated.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

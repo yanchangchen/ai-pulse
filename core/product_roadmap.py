@@ -22,7 +22,7 @@ STATUS_LABELS = {
     STATUS_PLANNED: ("🗓️", "Planned"),
 }
 
-LAST_UPDATED = "2026-12-10"
+LAST_UPDATED = "2026-12-11"
 
 # Evidence-layer facts shown as proof on the roadmap page (Phase 10.2).
 ARCHIVE = {"passages": 26_465, "articles": 4_909, "avg_tokens": 712}
@@ -230,8 +230,8 @@ PROGRAMS = [
                      "95.8% of the archive now carries usable article text — the full body where available, the article's own summary otherwise."),
                     ("10.2", "Passage library", STATUS_SHIPPED,
                      "26,465 passages from 4,909 articles, each searchable by meaning — so a question can land on the right paragraph."),
-                    ("10.3", "Passage-level answers and citations", STATUS_PLANNED,
-                     "Sage retrieves and cites the exact supporting passage; the UI highlights the span."),
+                    ("10.3", "Passage-level answers and citations", STATUS_SHIPPED,
+                     "Sage cites the exact supporting passage — verbatim excerpts with stored offsets, no duplicates, behind a kill switch. Citation support: 96.0% on 50 human-checked claims."),
                     ("10.4", "Retrieval evaluation upgrade", STATUS_PLANNED,
                      "A passage-level question set proves the improvement and guards later changes."),
                 ],
@@ -310,22 +310,22 @@ PROGRAMS = [
 NOW_NEXT_LATER = [
     {
         "lane": "Now",
-        "icon": "🚧",
-        "title": "Phase 10.3 — passage-level answers",
+        "icon": "🧪",
+        "title": "Phase 10.4 — retrieval evaluation upgrade",
         "body": (
-            "Connect the new passage library to Sage: retrieval returns the "
-            "best supporting passage, citations point at it, and the interface "
-            "highlights the exact sentence."
+            "Prove passage retrieval works with a passage-level question set "
+            "(gold articles and passages), record the baseline, and fix the "
+            "entity-question drift the 10.3 audit surfaced."
         ),
     },
     {
         "lane": "Next",
-        "icon": "🧪",
-        "title": "10.4 + Phase 11 — measurement you can trust",
+        "icon": "📐",
+        "title": "Phase 11 — measurement you can trust",
         "body": (
-            "Prove passage retrieval works with a passage-level question set, "
-            "then replace coincidental scores with paired A/B comparisons and "
-            "human-calibrated judging."
+            "Replace coincidental scores with paired A/B comparisons, "
+            "repeated runs, and human-calibrated judging; count unanswerable "
+            "questions and check citations for real support."
         ),
     },
     {

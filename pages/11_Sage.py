@@ -33,8 +33,10 @@ def _render_sage_article_evidence(articles):
 
     Each entry links to the original article (links were sanitised to
     http(s) URLs in ``core/sage_agent.py``) and shows the exact snippet Sage
-    saw, so every claim is inspectable at the source.  Renders nothing when
-    the reply has no article evidence (e.g. pre-2.2 messages).
+    saw, so every claim is inspectable at the source.  Phase 10.3: when the
+    brief was grounded in a retrieved passage, the verbatim excerpt is shown
+    as a quote (labelled 📄) instead of the teaser summary.  Renders nothing
+    when the reply has no article evidence (e.g. pre-2.2 messages).
     """
     if not articles:
         return
@@ -47,11 +49,14 @@ def _render_sage_article_evidence(articles):
         meta = " · ".join(
             part for part in (a.get("source_name"), a.get("_date")) if part
         )
+        passage = (a.get("passage_text") or "").strip()
         snippet = (a.get("snippet") or "").strip()
         link = a.get("link")
         head = f"[{title}]({link})" if link else title
         item = f"- **{head}**" + (f" — {meta}" if meta else "")
-        if snippet:
+        if passage:
+            item += f"\n  \n  📄 *Verbatim passage:* “{passage}”"
+        elif snippet:
             item += f"\n  \n  {snippet}"
         items.append(item)
     with st.expander(f"📰 Article Evidence ({len(articles)})", expanded=False):

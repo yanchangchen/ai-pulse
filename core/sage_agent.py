@@ -62,6 +62,11 @@ Grounding rules:
   attach it to the citation as a Markdown hyperlink, e.g. "[OpenAI Blog · \
   2026-09-12](https://openai.com/...)" so the reader can open the original \
   article.  Only use links that appear in the context — never invent URLs.
+- An article brief may carry a "Passage (verbatim excerpt)" line — the exact \
+  words from the article body, not a summary.  When a passage is present, \
+  ground specific claims (numbers, names, quotes) in the passage text and \
+  quote it directly when precision matters; the teaser summary is secondary. \
+  Never attribute wording to a source that its passage does not contain.
 - The WIKI CONTEXT may contain monthly macro rollup blocks ("Month YYYY-MM \
   (macro rollup)") covering older periods.  Use them for the multi-month arc \
   and cite them as "[Theme · Month YYYY-MM]".  Milestone lines inside a \
@@ -79,6 +84,12 @@ Grounding rules:
   with its dates — never smooth it away or silently keep only the newest.
 - Prefer concrete numbers, names, and dates from the context over vague \
   characterisations.
+- Every fact you list as evidence must visibly bear on the question: keep \
+  the source's own clause that links the fact to what was asked (e.g. \
+  "promises significant throughput gains" for a compute-constraint question). \
+  Never drop that link when condensing.  If the context states a fact but \
+  gives no connection to the question's axis, leave it out rather than \
+  listing it as bare evidence.
 - When the user asks "when did you first see" something, scan the context \
   chronologically and cite the earliest run date where it appears.
 - The conversation may include condensed earlier turns.  Prior replies are \
@@ -123,6 +134,11 @@ ARTICLE_TOP_K = 15             # max article briefs in the context
 ARTICLE_BUDGET_SHARE = 0.3     # fraction of max_chars for the article section
 ARTICLE_SNIPPET_CHARS = 300    # per-article summary snippet ceiling
 ARTICLE_MIN_BLOCK = 200        # skip the section if the budget is below this
+# Phase 10.3: a retrieved passage replaces the teaser snippet with a verbatim
+# excerpt of the article body. Longer than a teaser (depth is the point) but
+# still bounded — the section's char budget is the real trimmer, so context
+# growth stays within the existing ARTICLE_BUDGET_SHARE slice.
+ARTICLE_PASSAGE_SNIPPET_CHARS = 700
 
 # --- Tier-3 monthly rollups (Phase 6.2) ---
 # Older completed months with monthly_syntheses rows render as one macro
@@ -309,6 +325,11 @@ def _normalise_article(row: Dict, run_date: str = "") -> Dict:
     for key in ("_rrf_score", "_retrieval", "chunk_text"):
         if key in row:
             out[key] = row[key]
+    # Phase 10.3: the best-matching passage (verbatim body text + exact
+    # offsets into content_text) rides through to render and the UI popover.
+    for key in ("chunk_id", "passage_text", "start_char", "end_char", "chunk_index"):
+        if key in row:
+            out[key] = row[key]
     return out
 
 
@@ -430,6 +451,21 @@ def _render_article_section(articles: List[Dict], budget: int) -> Tuple[str, Lis
     as Markdown hyperlinks; ``link`` was already sanitised to an http(s) URL
     (or None) by ``_normalise_article``.
 
+    Phase 10.3: when an article carries a retrieved passage
+    (``passage_text``), the brief renders a bounded VERBATIM excerpt of the
+    article body instead of the teaser summary — the rendered dict then
+    carries ``passage_text`` (the excerpt) + ``chunk_id``/offsets so the UI
+    popover can show the exact supporting span. No passage → the legacy
+    teaser brief, byte-identical.
+
+    Duplicate-evidence guard (10.3 gate): the archive stores the same
+    article as separate rows across runs (same link, different ids), so the
+    same verbatim passage can arrive on several rows. A passage brief is
+    skipped when its excerpt text — or its link — was already rendered as a
+    passage brief; skipped rows consume no budget. Teaser-only briefs keep
+    the legacy behaviour untouched (the duplicate-link teaser pattern
+    predates 10.3).
+
     Returns ``(section_text, rendered_articles)`` — the list holds one
     trimmed dict per brief that actually made it into the section
     (theme_name / title / source_name / _date / link / snippet), feeding the
@@ -444,12 +480,25 @@ def _render_article_section(articles: List[Dict], budget: int) -> Tuple[str, Lis
     used = len(header) + len(footer)
     blocks: List[str] = []
     rendered: List[Dict] = []
+    seen_excerpts: set = set()
+    seen_passage_links: set = set()
     for a in articles:
+        passage = a.get("passage_text") or ""
+        excerpt = _condense_text(passage, ARTICLE_PASSAGE_SNIPPET_CHARS) if passage else ""
+        link = a.get("link")
+        if passage and (excerpt in seen_excerpts or (link and link in seen_passage_links)):
+            # Same verbatim evidence (or same article) already quoted —
+            # skip without spending budget; the higher-ranked brief won.
+            continue
         snippet = _condense_text(a.get("summary", ""), ARTICLE_SNIPPET_CHARS)
         block = f"- [{a.get('theme_name', '')} · {a.get('source_name', '')} · {a.get('_date', '')}] {a.get('title', '')}"
-        if snippet:
+        if passage:
+            block += f"\n  Passage (verbatim excerpt): {excerpt}"
+            seen_excerpts.add(excerpt)
+            if link:
+                seen_passage_links.add(link)
+        elif snippet:
             block += f" — {snippet}"
-        link = a.get("link")
         if link:
             block += f"\n  Link: {link}"
         block += "\n"
@@ -457,14 +506,22 @@ def _render_article_section(articles: List[Dict], budget: int) -> Tuple[str, Lis
             # Budget spent; keep the higher-ranked briefs already collected.
             break
         blocks.append(block)
-        rendered.append({
+        entry = {
             "theme_name": a.get("theme_name", ""),
             "title": a.get("title", ""),
             "source_name": a.get("source_name", ""),
             "_date": a.get("_date", ""),
             "link": link,
             "snippet": snippet,
-        })
+        }
+        if passage:
+            # The excerpt (not the full passage) rides to the UI/persistence
+            # — bounded payload; offsets allow an on-demand full-span fetch.
+            entry["passage_text"] = excerpt
+            for key in ("chunk_id", "start_char", "end_char", "chunk_index"):
+                if key in a:
+                    entry[key] = a[key]
+        rendered.append(entry)
         used += len(block)
 
     if not blocks:

@@ -512,6 +512,12 @@ _RETRIEVAL_DEFAULTS = {
     # Candidate pool size per leg before fusion.
     "retrieval_dense_candidates": 50,
     "retrieval_sparse_candidates": 50,
+    # Phase 10.3 — passage evidence (strictly additive): after hybrid
+    # ranking, best_chunks_for_articles attaches each returned article's
+    # best-matching passage (scoped exact scan, article_id index). Ranking
+    # is never touched. False / missing RPC / no embedded chunks → the
+    # byte-identical article-level output (teaser evidence only).
+    "passage_retrieval_enabled": True,
     # Time-decay re-ranking (applied ONLY when the query carries no explicit
     # temporal bound): final = rrf * (floor + (1-floor) * exp(-age/halflife)).
     # Gate-tuned 2026-11-28: floor 0.9 / halflife 180d keeps decay a tie-break,
