@@ -33,13 +33,94 @@ Ranking stays byte-identical to Phase 5. After fusion, a scoped RPC (`best_chunk
 
 The lesson generalises: **a new evidence layer should change what the model sees, not which articles win.** Let the eval prove a ranking change deserves to ship; don't smuggle it in with a feature.
 
+### The gates, pictorially: three zoom levels
+
+"Gate" gets thrown around a lot in this post. They are not one check — they are checks at different zoom levels, and a change can pass one while failing another. That is exactly what happened here.
+
+```
+ZOOM 1 — retrieval gate (Phase 5)      "does search still find the right articles?"
+
+  24 labelled questions ─► hybrid search ─► top-10 article list
+                                               │
+                     is the target article in the top 10?  (Recall@10)
+                     fast enough?                          (p95 ≤ 3s)
+
+ZOOM 2 — gate8 (Phase 8)               "is the answer still faithful to its context?"
+
+  8 multi-month questions ─► full 3-tier context ─► Sage answer
+                                                       │
+                     strict fact-checker judge ◄───────┘
+                     "score how faithfully the answer reflects
+                      ONLY what the context supports"   → 0.0–1.0
+                                     │
+         mean ≥ live rolling baseline − 0.02    (every real chat reply is
+         mean ≥ previous gate8 run − 0.02        judged in the background —
+         at least 6/8 questions scored           that's the rolling baseline)
+
+ZOOM 3 — citation gate (Phase 10.3)    "does THIS citation back THIS claim?"
+
+  one reply ─► extract atomic claims ─► resolve each citation to the exact
+               with citations as        evidence the reply saw (passage /
+               written                  brief / daily block / rollup)
+                                              │
+                     judge: claim vs its cited evidence only
+                     human: checks 50 sampled claims — final word
+```
+
+Alongside these sit structural checks that aren't about quality at all: the context budget (passages must not inflate the prompt by more than 10%), duplicate passages (must be zero), and offset integrity (the stored span must equal the article text, character for character).
+
+The crucial subtlety is in gate8's judge prompt: *don't penalise rewording, condensation, or synthesis — only penalise claims the context does not back.* It asks **"backed somewhere in the context?"**, never **"relevant to the question?"**. An answer can score a perfect 1.0 at gate8 and still fail the citation gate. Which is exactly what happened next.
+
 ### The citation gate: three runs, two honest failures
 
 Passing retrieval gates wasn't enough — 10.3's contract says a human must check 50 sampled claims against the exact evidence the reply cited. The harness extracts atomic claims *with their citations as written*, resolves each cite to the passage/brief/rollup the reply actually saw, and judges claim-vs-cited-evidence. Judge verdicts are only pre-verdicts; the human has the final word. That mattered:
 
-- **Run 3 — the human overruled the judge.** 94.4% judge support, but one override sank it to 88%: a model-release fact the monthly rollup fully backed, except the answer had dropped the rollup's own *"promises significant throughput gains"* clause — the one phrase connecting it to the compute-constraints question. Backed, but not *relevantly* backed. We tightened the standard (supported requires question-relevant support) and added a persona rule: keep the source's question-link clause when condensing; drop facts with no connection to what was asked.
-- **Run 4 — the harness was the bug.** 89.8% pre-verdict, but diagnosis showed 7 of 10 failures were our own instrumentation: compound cites `[A; B]` the resolver couldn't parse; legitimate milestone cites (`[Elastic Blog · 2026-10-03]`) it couldn't see because it only checked article briefs, never rollup milestone lines or the daily run blocks that name the source; and a relevance rule that penalised *explicitly framed* partial answers ("Amazon (not Meta)…" — the framing **is** the link). Fixed the resolver and the judge. Bonus correction: a detail we'd diagnosed as hallucination in earlier runs ("routes flagged prompts to Opus 4.8") turned out to be verbatim in the July Governance rollup — the defect was stating it *uncited*, not inventing it.
-- **Run 5 — pass, with a standard worth keeping.** 95.3% all-claims / 98.8% cited-only pre-verdict; human check **48/50 = 96.0%**. The remaining judgment call settled the **per-fact-within-the-reply** standard: a Direct Answer sentence whose fact is cited in the Evidence section is supported — cite-or-drop applies to facts, not sentences. The two genuine defects left (a wrong-date citation, an implied-not-stated sequencing) stay on the record for 10.4.
+**Run 3 — the human overruled the judge.** The judge said 94.4% supported. The human reviewer found one claim the judge had waved through, and overrode it — one override in 50 claims sank the rate to 44/50 = 88%, below the 90% gate. The actual case:
+
+```
+question (m05): "Compare how hardware and compute constraints evolved
+                 between May and November 2026."
+
+the May rollup the answer cited:
+  "NVIDIA released Nemotron-Labs-Diffusion, a tri-mode language model
+   family supporting autoregressive, diffusion-based parallel, and
+   self-speculation decoding.  This unified architecture promises
+   significant throughput gains…"
+                              └────── the question-link ──────┘
+                              throughput gains = relief of a compute
+                              constraint — why this fact belongs here
+
+what the answer actually kept:
+  "NVIDIA released Nemotron-Labs-Diffusion, a tri-mode language model
+   supporting autoregressive, diffusion-based parallel, and
+   self-speculation decoding."
+   → backed by the cited rollup?   YES — nearly verbatim
+   → bears on the question?        not stated — the link was dropped
+```
+
+The reviewer's override, verbatim: *"It is not obvious how this Nemotron-Labs-Diffusion answer addresses constraints in hardware and compute."* The judge had checked faithfulness (the fact is in the rollup) and passed it; the human checked relevance (does the fact, as presented, answer what was asked) and failed it. And gate8? It scored this very answer a perfect 1.0 — every claim was backed *somewhere* in the context. Two different axes, and only one of them was being measured. Backed, but not *relevantly* backed.
+
+The fix went both ways: a persona rule (keep the source's question-link clause when condensing; drop facts with no connection to the question's axis) and a tightened standard (supported requires question-relevant support). gate8 re-run after the persona change: 1.000 — the fix cost nothing in faithfulness.
+
+**Run 4 — the harness was the bug.** 89.8% pre-verdict, but diagnosis showed 7 of 10 failures were our own instrumentation: compound cites `[A; B]` the resolver couldn't parse; legitimate milestone cites (`[Elastic Blog · 2026-10-03]`) it couldn't see because it only checked article briefs, never rollup milestone lines or the daily run blocks that name the source; and a relevance rule that penalised *explicitly framed* partial answers ("Amazon (not Meta)…" — the framing **is** the link). Fixed the resolver and the judge. Bonus correction: a detail we'd diagnosed as hallucination in earlier runs ("routes flagged prompts to Opus 4.8") turned out to be verbatim in the July Governance rollup — the defect was stating it *uncited*, not inventing it.
+
+**Run 5 — pass, with a standard worth keeping.** 95.3% all-claims / 98.8% cited-only pre-verdict; human check **48/50 = 96.0%**. The remaining judgment call was about *where* a citation has to sit. The actual case:
+
+```
+question (q16): "What language capability was distilled from Kimi-K3.1-Pro
+                 into Qwen3.8-27B, and how much of the teacher's score
+                 was retained?"
+
+Direct Answer:  "…was **Lao**… retained **93%** of the teacher's score…"
+                 └── no citation on these sentences ──┘
+
+Evidence:       [Together AI Blog · 2026-11-26](https://www.together.ai/blog/…)
+                "The student writes Lao on every test sentence and scores
+                 44.3, which is 93% of the teacher's score…"
+                 └── the same facts, quoted verbatim, cited ──┘
+```
+
+Per-sentence reading: those two Direct Answer claims are "uncited factual claims" → unsupported. Per-fact reading: the reply cites everything it asserts — the Direct Answer is the headline of the Evidence that follows, exactly the format the persona prescribes → supported. We chose **per-fact-within-the-reply**: cite-or-drop applies to facts, not sentences. (Not everything was waived: one claim stayed *partial* because "before lifting export controls" was implied by the evidence, not stated — and one wrong-date citation stayed failed. Both are on the record for 10.4.)
 
 ### The numbers
 
