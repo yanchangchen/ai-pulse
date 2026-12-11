@@ -165,6 +165,11 @@ accessors; the table comes from `supabase_migration_app_settings.sql` (already a
 the live project; sync degrades to local-only when missing). Used for the
 `custom_settings` overlay and auto-remediation state persistence — see
 [docs/CONFIGURATION.md](CONFIGURATION.md#summariser-tuner-settings--configcustom_settingsjson).
+Eval snapshots also live here: `retrieval_eval_latest` (Phase 5 gate),
+`sage_eval_latest` (gate8), `citation_support_latest` (10.3 citation gate,
+human-checked verdict included), and `retrieval_eval_10_4_latest` (10.4
+passage eval — both arms, per-stratum breakdown, gate verdict; top-level
+hybrid-arm fields render on the Eval Sets page).
 
 ## Test isolation
 

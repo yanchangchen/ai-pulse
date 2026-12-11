@@ -384,6 +384,23 @@ def _fetch_article_candidates(
                         source_filter=source_filter,
                         top_k=ARTICLE_TOP_K,
                     )
+                    if fused and hybrid_query and hybrid_query != question:
+                        # 10.4 drift fix: the milestone bias can drop the
+                        # answer article for entity questions (q02/q10/q18
+                        # measured raw rank 1 vs biased >15). Merge the
+                        # raw-question ranking so both survive; +1 hybrid
+                        # call when the bias is active.
+                        raw_fused = hybrid_search(
+                            question,
+                            supabase=supabase,
+                            theme_filter=theme_filter,
+                            date_from=date_from,
+                            date_to=date_to,
+                            source_filter=source_filter,
+                            top_k=ARTICLE_TOP_K,
+                        )
+                        if raw_fused:
+                            fused = _merge_ranked(fused, raw_fused, ARTICLE_TOP_K)
                     if fused:
                         return [_normalise_article(a) for a in fused]
             except Exception as e:
@@ -423,6 +440,33 @@ def _fetch_article_candidates(
                 # not as a field — inject it.
                 candidates.append(_normalise_article({**a, "theme_name": theme_name}, run_date))
     return candidates
+
+
+def _merge_ranked(biased: List[Dict], raw: List[Dict], cap: int) -> List[Dict]:
+    """Merge milestone-biased and raw-question hybrid rankings (10.4 fix).
+
+    The Phase 6.2 milestone bias can dilute entity questions so badly that
+    the answer article drops out of the top-15 entirely (measured on q02/
+    q10/q18: raw rank 1, biased rank >15). Each article keeps its BEST
+    rank across the two queries; ties favour the biased list so macro
+    drill-down behaviour is preserved. The kept entry comes from the list
+    that ranked it better, so its attached passage matches the query that
+    surfaced it.
+    """
+    def aid(e: Dict) -> str:
+        return str(e.get("article_id") or e.get("id") or "")
+
+    best: Dict[str, tuple] = {}
+    for list_i, lst in enumerate((biased, raw)):
+        for rank, e in enumerate(lst, 1):
+            k = aid(e)
+            if not k:
+                continue
+            key = (rank, list_i)
+            if k not in best or key < best[k][0]:
+                best[k] = (key, e)
+    ordered = sorted(best.values(), key=lambda t: t[0])
+    return [e for _, e in ordered[:cap]]
 
 
 def _select_articles(candidates: List[Dict], question_kws: List[str]) -> List[Dict]:

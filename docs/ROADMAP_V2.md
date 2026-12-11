@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11** (passage retrieval strictly additive; citation gate 96.0% human-checked, gate8 1.000); 10.4 next.
+**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 next.** Headline 10.4 finding: the FTS sparse leg is inert for natural-language questions (`websearch_to_tsquery` ANDs every content word) — the runtime "hybrid" is effectively dense-only; fixing it is the #1 retrieval priority for Phase 11.
 **Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
@@ -168,6 +168,44 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > drift (pre-existing Phase 6.2); automate per-fact resolution;
 > claim-level relevance metric; passage-labelled eval. Full notes:
 > docs/ROADMAP_HISTORY.md.
+
+> **10.4 CLOSED (2026-12-11).** Retrieval eval upgraded to **88 questions**
+> stratified entity 37 / conceptual 11 / temporal 17 / multi-hop 10 /
+> unanswerable 13 (`eval_sets/retrieval_passage_10_4.json`), gold **article
+> AND passage** labels curated against the live archive, copy-aware
+> families; 64 passage-scorable; unanswerables verified absent and excluded
+> from averages. Runner `core/retrieval_eval_10_4.py`: Recall@10 / nDCG@10 /
+> MRR at both levels, arms `hybrid` (runtime, strict attached-passage) and
+> `passage-scan` (global RPC instrument); snapshot
+> `retrieval_eval_10_4_latest`, renders on Eval Sets. **Baseline recorded**
+> (reproducible): hybrid article Recall 0.662 / attached-passage 0.370;
+> scan passage Recall **0.657** / nDCG **0.547**. **Gate recalibrated per
+> contract** ("initial targets; recalibrate after baseline"): regression
+> guards defend the baseline ± 0.02 (Phase 5 philosophy); the initial
+> 0.85 / 0.65 targets stay aspirational. Structural ceilings: temporal
+> stratum asks for EARLIEST mentions while ranking favours recency; the
+> scan can't retrieve chunkless (summary-only / tiered-skip) articles; the
+> hybrid attaches ONE best-match passage that often isn't the answer
+> passage. **Headline finding: the FTS sparse leg is inert for
+> natural-language questions** — `match_articles` uses
+> `websearch_to_tsquery('english', query)`, which ANDs every content word,
+> so a full question matches zero articles (71/75 eval questions ran
+> dense-only; the Phase 5 gate's Δ0.00 on all 24 was hybrid≡dense). The
+> runtime "hybrid" is effectively dense-only. **Fixing the FTS query
+> construction is the #1 retrieval priority for Phase 11** (a ranking
+> change with its own gate loop, out of 10.4's measurement scope).
+> **Milestone-drift fix (10.3 hand-off):** the Phase 6.2 biased query
+> dropped entity answers entirely (q02/q10/q18 raw rank 1 vs biased >15);
+> `_fetch_article_candidates` now runs BOTH queries and merges via
+> `_merge_ranked` (best rank, ties favour biased). Verified: all three now
+> answer; gate8 **1.000 (8/8)**, budget mean −0.61% / max +5.30% zero
+> duplicates, Phase 5 0.917 = 0.917. **Citation-harness upgrades:** per-fact
+> inheritance automated (`apply_per_fact`, with number word-forms +
+> citation-URL haystack + donor size guard) and a claim-level `relevant`
+> flag (`relevance_rate`). Fixed a whole-context evidence fallback that
+> caused a false inheritance. **Citation gate re-run (run 6, post-fix):
+> PASS 47/50 = 94.0%** human-checked (pre-verdict 90.2% / 93.5% cited-only,
+> relevance 100%). Full notes: docs/ROADMAP_HISTORY.md.
 
 ### Deliverables
 
@@ -424,12 +462,13 @@ A phase is done when:
 
 ---
 
-## 15. Immediate next actions (10.4)
+## 15. Immediate next actions (Phase 11)
 
-1. **10.3 done (2026-12-11):** passage retrieval + citations shipped strictly additive; all gates passed (citation support 96.0% human-checked). Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
-2. **Seed the passage eval set (10.4, ½ day):** 10 hand-labelled questions with gold articles **and** passages; expand to 80–100, then record baseline Recall@10 (article + passage) and nDCG@10. Fold in the 10.3 findings: q02/q10/q18 milestone-biased query drift (entity questions reach raw hybrid top-15 but not the assembled context), automate the per-fact citation resolution in `eval_citation_support.py`, and add a claim-level relevance metric.
-3. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
-4. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
+1. **Phase 10 done (2026-12-11):** evidence depth complete — full-text archive, passage library, passage citations, and the 88-question passage eval. Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+2. **#1 retrieval fix — re-enable the sparse leg (Phase 11):** `match_articles` uses `websearch_to_tsquery('english', query)`, which ANDs every content word, so natural-language questions match zero articles and the runtime "hybrid" is effectively dense-only (10.4 headline finding). Rework the FTS query construction (e.g. OR/`websearch` operators, stopword/question-word stripping, or a keyword-extraction step) and re-gate (Phase 5 + gate8 + 10.4 baseline). This should lift hybrid article/passage recall materially.
+3. **Measurement validity (Phase 11):** paired A/B comparisons with repeated runs and confidence intervals; human-calibrated judging; count unanswerable questions; the 10.4 regression guards (baseline ± 0.02) are the interim defence. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65.
+4. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
+5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 
 ---
 

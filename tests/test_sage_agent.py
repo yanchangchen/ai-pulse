@@ -1728,3 +1728,88 @@ class TestPassageDuplicateGuard:
         rows = [self._row(title="T1"), self._row(title="T2")]  # same link, no passages
         _, rendered = _render_article_section(rows, 8000)
         assert len(rendered) == 2  # pre-10.3 duplicate-link teaser pattern untouched
+
+
+class TestMilestoneDriftMerge:
+    """10.4 drift fix: raw-question ranking merged with the milestone-biased
+    ranking so entity articles (raw rank 1, biased >15) survive assembly."""
+
+    def test_merge_ranked_best_rank_wins_tie_favours_biased(self):
+        from core.sage_agent import _merge_ranked
+        biased = [{"id": "b1"}, {"id": "b2"}]
+        raw = [{"id": "e1"}, {"id": "b2"}]
+        out = _merge_ranked(biased, raw, 10)
+        # b1 biased rank1, e1 raw rank1 (tie → biased first), b2 best rank2
+        assert [e["id"] for e in out] == ["b1", "e1", "b2"]
+
+    def test_merge_ranked_keeps_better_ranked_entry(self):
+        from core.sage_agent import _merge_ranked
+        biased = [{"id": "a", "passage_text": "biased-p"}]
+        raw = [{"id": "x"}, {"id": "a", "passage_text": "raw-p"}]
+        out = _merge_ranked(biased, raw, 10)
+        a = next(e for e in out if e["id"] == "a")
+        assert a["passage_text"] == "biased-p"  # rank1 biased beats rank2 raw
+
+    def test_merge_ranked_raw_only_entry_keeps_raw_passage(self):
+        from core.sage_agent import _merge_ranked
+        biased = [{"id": "b"}]
+        raw = [{"id": "e", "passage_text": "raw-p"}]
+        out = _merge_ranked(biased, raw, 10)
+        e = next(x for x in out if x["id"] == "e")
+        assert e["passage_text"] == "raw-p"
+
+    def test_merge_ranked_dedupes_and_caps(self):
+        from core.sage_agent import _merge_ranked
+        biased = [{"id": f"b{i}"} for i in range(10)]
+        raw = [{"id": f"b{i}"} for i in range(5)] + [{"id": f"r{i}"} for i in range(10)]
+        out = _merge_ranked(biased, raw, 15)
+        assert len(out) == 15
+        assert len({e["id"] for e in out}) == 15
+
+    def test_merge_ranked_article_id_key(self):
+        from core.sage_agent import _merge_ranked
+        biased = [{"article_id": "a"}]
+        raw = [{"id": "a"}]
+        assert len(_merge_ranked(biased, raw, 10)) == 1
+
+    def test_entity_article_survives_bias_via_raw_merge(self):
+        sb = _t3_supabase(_t3_standard_summaries(),
+                          [_t3_rollup("2025-06"), _t3_rollup("2025-07")])
+        entity = {"id": "ent", "title": "Falcon ASR release", "link": "https://x/falcon",
+                  "summary": "WER 20.92", "source_name": "MarkTechPost",
+                  "theme_name": "Frontier Models & Benchmarks",
+                  "_rrf_score": 5.0, "chunk_text": "Falcon ASR WER"}
+        other = {"id": "oth", "title": "Unrelated", "link": "https://x/o",
+                 "summary": "s", "source_name": "S", "theme_name": "T",
+                 "_rrf_score": 4.0, "chunk_text": "unrelated"}
+        calls = []
+
+        def fake_hybrid(query, **kw):
+            calls.append(query)
+            return [other] if "Related milestone evidence" in query else [entity, other]
+
+        with patch("core.retrieval.hybrid_search", side_effect=fake_hybrid), \
+             patch("config.settings.get_retrieval_settings",
+                   return_value={"hybrid_retrieval_enabled": True}):
+            result = build_wiki_context(sb, "What WER did Falcon ASR report?", history={})
+        assert len(calls) == 2  # biased + raw
+        assert calls[1] == "What WER did Falcon ASR report?"
+        titles = [a.get("title") for a in result["articles"]]
+        assert "Falcon ASR release" in titles
+
+    def test_no_second_call_when_bias_inactive(self):
+        sb = _t3_supabase(_t3_standard_summaries(), [])  # no rollups → no bias
+        with patch("core.retrieval.hybrid_search", return_value=[]) as hs, \
+             patch("config.settings.get_retrieval_settings",
+                   return_value={"hybrid_retrieval_enabled": True}):
+            build_wiki_context(sb, "anything?", history={})
+        assert hs.call_count == 1
+
+    def test_no_second_call_when_biased_empty(self):
+        sb = _t3_supabase(_t3_standard_summaries(),
+                          [_t3_rollup("2025-06"), _t3_rollup("2025-07")])
+        with patch("core.retrieval.hybrid_search", return_value=[]) as hs, \
+             patch("config.settings.get_retrieval_settings",
+                   return_value={"hybrid_retrieval_enabled": True}):
+            build_wiki_context(sb, "evolution?", history={})
+        assert hs.call_count == 1  # empty biased → FTS fallback, no raw merge

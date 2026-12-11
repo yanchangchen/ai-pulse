@@ -20,11 +20,13 @@ supported claim must also bear on the question, not merely be backed):
   * unsupported — not backed by the cited evidence, citation does not
                   resolve to anything the reply saw, or a factual claim
                   carries no citation (the persona mandates cite-or-drop).
-Per-fact standard (user decision 2026-12-11): cite-or-drop applies to facts,
-not sentences — a Direct Answer sentence whose fact is cited elsewhere in the
-same reply is supported. The judge still scores uncited claims unsupported
-(conservative pre-verdict); the human check applies the per-fact resolution.
-Automating that resolution in the harness is a 10.4 refinement.
+Per-fact standard (user decision 2026-12-11, automated in 10.4): cite-or-drop
+applies to facts, not sentences — an uncited claim whose distinctive fact
+tokens appear in a cited claim (or its resolved evidence) elsewhere in the
+same reply inherits that citation (``apply_per_fact``; marked
+``per_fact_inherited`` on the audit sheet). The judge also returns a
+claim-level ``relevant`` flag (does the claim bear on the question, as
+framed in the reply); ``relevance_rate`` is reported alongside support.
 Support rate = supported / audited claims; the cited-only rate (claims whose
 citation resolves to evidence) is reported alongside for the human reviewer.
 Judge verdicts are PRE-verdicts:
@@ -125,10 +127,14 @@ For each numbered CLAIM below, decide whether the CITED EVIDENCE supports it.
   question asks about but the claim does not assert — answer coverage is a
   different metric from claim support.
 - Do not penalise rewording/condensation. Do penalise invented specifics.
+- relevant: true/false — does the claim, as framed in the ANSWER, bear on
+  the QUESTION? Explicit scope/contrast framing in a partial answer counts
+  as bearing on it. This is the claim-level relevance metric (10.4),
+  reported separately from support.
 - reason: <=120 chars, name the decisive evidence (or its absence).
 
 Return ONE JSON object, no prose:
-{{"verdicts": [{{"i": <claim number>, "verdict": "supported|partial|unsupported", "reason": "<text>"}}]}}
+{{"verdicts": [{{"i": <claim number>, "verdict": "supported|partial|unsupported", "relevant": true, "reason": "<text>"}}]}}
 
 QUESTION:
 {question}
@@ -356,18 +362,33 @@ def resolve_citation(citation: Optional[str], articles: List[Dict], context: str
     if b:
         theme, date = b.group(1).strip(), (b.group(3) or b.group(4))
         kind = "tier2" if b.group(3) else "tier3"
-        if theme in context and date in context:
-            block = _block_slice(context, theme, date, kind)
-            return {"type": kind, "evidence": block or context, "resolved": True,
+        block = _block_slice(context, theme, date, kind)
+        if block:
+            return {"type": kind, "evidence": block, "resolved": True,
                     "theme": theme, "date": date}
+        # Run/Month-format cite with no matching block: the date may be an
+        # ARTICLE brief's date cited in run format (10.4 finding — q10's
+        # AXA/Vaisala cites). Fall back to the theme+date article brief;
+        # NEVER the whole context (that contaminated per-fact inheritance).
+        for a in articles:
+            if a.get("_date") == date and (a.get("theme_name") == theme or not theme):
+                ev = _article_evidence(a)
+                ev["run_format_fallback"] = True
+                return ev
         return {"type": "unresolved", "evidence": "", "resolved": False, "citation": citation}
     rm = _RUN_MONTH.search(citation)
     if rm:
         theme, month = rm.group(1).strip(), rm.group(2)
-        if theme in context and month in context:
-            block = _block_slice(context, theme, month, "tier3")
-            return {"type": "tier3", "evidence": block or context, "resolved": True,
+        block = _block_slice(context, theme, month, "tier3")
+        if block:
+            return {"type": "tier3", "evidence": block, "resolved": True,
                     "theme": theme, "date": month, "month_precision": True}
+        for a in articles:
+            if str(a.get("_date") or "")[:7] == month and (a.get("theme_name") == theme or not theme):
+                ev = _article_evidence(a)
+                ev["run_format_fallback"] = True
+                ev["month_precision"] = True
+                return ev
         return {"type": "unresolved", "evidence": "", "resolved": False, "citation": citation}
     h = _BRIEF_CITE.search(citation)
     if h:
@@ -423,6 +444,107 @@ def _article_evidence(a: Dict) -> Dict:
             "article": a}
 
 
+_FACT_STOPWORDS = {
+    "the", "a", "an", "it", "this", "that", "these", "those", "in", "on", "at",
+    "for", "and", "but", "or", "its", "he", "she", "they", "we", "you", "i",
+    "my", "our", "their", "his", "her", "what", "when", "where", "which",
+    "who", "how", "why", "not", "no", "if", "then", "than", "as", "of", "to",
+    "from", "by", "with", "about", "into", "over", "after", "before",
+    "between", "during", "without", "within", "along", "across", "behind",
+    "beyond", "except", "up", "out", "around", "down", "off", "above",
+    "below", "more", "most", "other", "some", "such", "only", "own", "same",
+    "so", "too", "very", "can", "will", "just", "should", "now", "also",
+    "both", "each", "few", "many", "much", "any", "all", "there", "here",
+    "while", "until", "since", "upon", "onto", "toward", "through", "per",
+    "via", "vs", "new", "first", "last", "next", "was", "were", "is", "are",
+    "been", "being", "have", "has", "had", "do", "does", "did", "would",
+    "could", "may", "might", "must", "shall",
+}
+
+
+def _fact_tokens(text: str) -> set:
+    """Distinctive fact markers: numbers (with %), model-name-ish tokens
+    (contain a digit), and proper nouns (capitalized in the original,
+    minus sentence-initial function words)."""
+    toks = set()
+    for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9.\-]*%?", text or ""):
+        lw = w.lower().rstrip(".,;:")
+        if any(ch.isdigit() for ch in lw):
+            toks.add(lw)
+        elif w[0].isupper() and len(lw) > 2 and lw not in _FACT_STOPWORDS:
+            toks.add(lw)
+    return toks
+
+
+_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight",
+         "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+         "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy",
+         "eighty", "ninety"]
+
+
+def _num_word(n: int) -> str:
+    if n < 20:
+        return _ONES[n]
+    if n < 100:
+        return _TENS[n // 10] + (("-" + _ONES[n % 10]) if n % 10 else "")
+    return "one hundred"
+
+
+def _alt_forms(t: str) -> set:
+    """Numeric tokens also match their word form (40% ↔ forty percent)."""
+    forms = {t}
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)%?", t)
+    if m:
+        n = float(m.group(1))
+        if n == int(n) and 0 <= n <= 100:
+            w = _num_word(int(n))
+            forms.add(w)
+            if t.endswith("%"):
+                forms.add(w + " percent")
+    return forms
+
+
+def apply_per_fact(claims: List[Dict]) -> int:
+    """Per-fact-within-the-reply standard (user decision 2026-12-11).
+
+    An uncited claim whose FACT is cited elsewhere in the same reply
+    inherits that citation: every distinctive fact token of the uncited
+    claim must appear in a cited claim's text, its resolved evidence, or
+    its citation label/URL (numeric tokens also match word forms).
+    Conservative — needs >=2 fact tokens (or one numeric/model token),
+    the donor citation must resolve, and donor evidence must be a real
+    block/brief (<=6000 chars — never a whole-context fallback). Paraphrase
+    cases beyond token matching remain for the human check. Marks
+    inheriting claims with ``per_fact_inherited``. Returns the count.
+    """
+    donors = [c for c in claims
+              if c.get("citation") and (c.get("resolution") or {}).get("resolved")
+              and len((c.get("resolution") or {}).get("evidence") or "") <= 6000]
+    n = 0
+    for c in claims:
+        if c.get("citation") or (c.get("resolution") or {}).get("resolved"):
+            continue
+        ft = _fact_tokens(c.get("claim", ""))
+        if not ft:
+            continue
+        if len(ft) < 2 and not any(any(ch.isdigit() for ch in t) for t in ft):
+            continue  # a lone common proper noun is not enough
+        for d in donors:
+            ev = (((d.get("resolution") or {}).get("evidence") or "") + " "
+                  + str(d.get("citation") or "")).lower()
+            dt = set()
+            for t in _fact_tokens(d.get("claim", "")):
+                dt |= _alt_forms(t)
+            if ft <= dt or all(any(f in ev for f in _alt_forms(t)) for t in ft):
+                c["citation"] = d["citation"]
+                c["resolution"] = d["resolution"]
+                c["per_fact_inherited"] = True
+                n += 1
+                break
+    return n
+
+
 def judge_support(judge: GatewayJudgeLLM, claims: List[Dict], context: str,
                   question: str, answer: str) -> Optional[List[Dict]]:
     lines = []
@@ -471,7 +593,8 @@ def judge_support(judge: GatewayJudgeLLM, claims: List[Dict], context: str,
         # Non-resolving citations are unsupported regardless of the judge.
         if not c["resolution"].get("resolved"):
             verdict = "unsupported"
-        out.append({**c, "verdict": verdict, "reason": str(v.get("reason", ""))[:200]})
+        out.append({**c, "verdict": verdict, "reason": str(v.get("reason", ""))[:200],
+                    "relevant": bool(v.get("relevant", True))})
     return out
 
 
@@ -574,7 +697,12 @@ def write_audit_sheet(sample: List[Dict], results: Dict, path: str) -> None:
             "",
             f"- **Claim:** {c['claim']}",
             f"- **Citation:** `{c.get('citation') or 'NONE'}`",
+            f"- **Question-relevant (judge):** {'yes' if c.get('relevant', True) else 'no'}",
         ]
+        if c.get("per_fact_inherited"):
+            lines.append("- **Per-fact inheritance:** uncited sentence whose fact is cited "
+                         "elsewhere in the same reply — inherited the donor citation "
+                         "(per-fact-within-the-reply standard, 2026-12-11).")
         if ev["type"] in ("passage", "article-teaser"):
             a = ev.get("article") or {}
             lines.append(f"- **Cited source:** {a.get('source_name', '')} · "
@@ -671,6 +799,10 @@ def main() -> None:
                 c["resolution"] = resolve_citation(c.get("citation"), articles, ctx.get("context", ""))
                 c["question_id"] = qid
                 c["question"] = question
+            n_inherited = apply_per_fact(claims)
+            if n_inherited:
+                print(f"    per-fact: {n_inherited} uncited claim(s) inherited a citation "
+                      "from elsewhere in the reply")
             judged = judge_support(judge, claims, ctx.get("context", ""), question, answer)
             if judged is None:
                 row["failure"] = "judge_failed"
@@ -722,6 +854,9 @@ def main() -> None:
         "cited_support_rate": cited_rate,
         "n_partial": sum(1 for c in all_judged if c["verdict"] == "partial"),
         "n_unsupported": sum(1 for c in all_judged if c["verdict"] == "unsupported"),
+        "relevance_rate": (sum(1 for c in all_judged if c.get("relevant", True)) / n_judged
+                           if n_judged else 0.0),
+        "n_per_fact_inherited": sum(1 for c in all_judged if c.get("per_fact_inherited")),
         "by_type": {},
         "offsets": offsets, "smoke": smoke,
         "per_question": per_question,
@@ -743,6 +878,7 @@ def main() -> None:
     try:
         sb.upsert_app_setting("citation_support_latest", {
             k: results[k] for k in ("ran_at", "n_judged", "n_supported", "support_rate",
+                                    "relevance_rate", "n_per_fact_inherited",
                                     "by_type", "offsets", "smoke", "human_checked")})
     except Exception as e:
         print(f"snapshot failed (non-fatal): {e}")
@@ -752,6 +888,8 @@ def main() -> None:
           f"| unsupported {results['n_unsupported']}")
     print(f"support rate (all claims): {rate:.1%} | cited-only: {cited_rate:.1%} "
           f"({n_cited_supported}/{len(cited)}) — gate >= 90% AFTER human check of {len(sample)} claims")
+    print(f"claim-level relevance: {results['relevance_rate']:.1%} bear on the question "
+          f"| per-fact inherited: {results['n_per_fact_inherited']}")
     for t, s in results["by_type"].items():
         print(f"  {t}: {s['supported']}/{s['n']}")
     print(f"offset integrity: {offsets['ok']}/{offsets['checked']} exact"

@@ -86,7 +86,7 @@ def main() -> None:
     counts = phase_counts()
     current = current_phase()
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Phases shipped", counts["shipped"], "Phases 0–9")
+    m1.metric("Phases shipped", counts["shipped"], "Phases 0–10")
     m2.metric(
         "In progress",
         counts["in_progress"],

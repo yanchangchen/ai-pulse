@@ -42,11 +42,12 @@ def test_milestones_are_well_formed():
 def test_counts_and_current_focus():
     counts = phase_counts()
     assert sum(counts.values()) == 16
-    assert counts[STATUS_SHIPPED] == 10
-    assert counts[STATUS_IN_PROGRESS] == 1
+    assert counts[STATUS_SHIPPED] == 11
+    assert counts[STATUS_IN_PROGRESS] == 0
     assert counts[STATUS_PLANNED] == 5
     current = current_phase()
-    assert current is not None and current["number"] == "10"
+    # Phase 10 complete; nothing in progress yet — Phase 11 is the Now lane.
+    assert current is None
 
 
 def test_now_next_later_has_three_lanes():

@@ -442,6 +442,22 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   same reply is supported (automating this resolution is a 10.4 refinement).
   Final: run 5 pre-verdict 95.3% all / 98.8% cited-only; human check
   **48/50 = 96.0% PASS**. Snapshot: `app_settings.citation_support_latest`.
+  10.4 upgrades: per-fact inheritance is automated (`apply_per_fact` — an
+  uncited claim whose fact tokens appear in a cited claim or its evidence
+  inherits the citation, marked on the sheet), and the judge returns a
+  claim-level `relevant` flag (`relevance_rate` reported alongside).
+- **Passage retrieval eval (Phase 10.4)**: `python -m core.retrieval_eval_10_4`
+  — 88 questions stratified entity/conceptual/temporal/multi-hop/unanswerable
+  (`eval_sets/retrieval_passage_10_4.json`), gold article AND passage labels
+  (copy-aware families; unanswerables verified absent and excluded from
+  averages). Metrics: Recall@10 / nDCG@10 / MRR at both levels. Arms:
+  `hybrid` (runtime; passage recall is STRICT — the attached best passage
+  must be gold) and `passage-scan` (the global `match_article_chunks`
+  instrument). Gate (`--gate`): regression guard vs the recorded baseline
+  (eps 0.02); the initial 0.85/0.65 targets are aspirational after the
+  2026-12-11 recalibration (baseline: scan passage Recall 0.657 / nDCG
+  0.547; structural ceilings documented in ROADMAP_V2). Snapshot:
+  `app_settings.retrieval_eval_10_4_latest`.
 
 ---
 

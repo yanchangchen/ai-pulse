@@ -880,6 +880,128 @@ CONFIGURATION/ROADMAP_V2 updated.
 
 ---
 
+## Phase 10.4 — Retrieval evaluation upgrade *(closed 2026-12-11)*
+
+**What shipped.** An 88-question retrieval eval with gold **article AND
+passage** labels (`eval_sets/retrieval_passage_10_4.json`), stratified
+entity 37 / conceptual 11 / temporal 17 / multi-hop 10 / unanswerable 13,
+curated against the live archive. Gold is copy-aware: re-ingested article
+copies share a link (one family), equivalent passages share text (one
+family); recall counts a family found when ANY member is retrieved, and
+nDCG/MRR relevance is family-deduplicated (the first retrieved member
+scores 1, later copies 0 — retrieving three copies is one relevant result).
+64 questions are passage-scorable; tiered-skip sources and summary-only
+articles carry article-level gold only. The 13 unanswerables were verified
+absent (title + 50-chunk scans) and are excluded from the averages, reported
+separately with a `top10_focal_hits` diagnostic. Runner
+`core/retrieval_eval_10_4.py`: Recall@10 / nDCG@10 / MRR at both levels;
+arms `hybrid` (the runtime path; passage recall is STRICT — the attached
+best passage must be gold) and `passage-scan` (the global
+`match_article_chunks` instrument kept out of runtime by the 10.3 additive
+contract). Snapshot `retrieval_eval_10_4_latest` (both arms, per-stratum,
+gate verdict; top-level hybrid-arm fields render on the Eval Sets page).
+
+**Baseline (reproducible to three decimals across two runs).** Hybrid
+article Recall@10 0.662 / nDCG 0.567 / MRR 0.616; attached-passage Recall
+0.370. Passage-scan passage Recall **0.657** / nDCG **0.547** / MRR 0.588;
+scan article Recall 0.565 full-set, **0.662 on the passage-scorable subset**
+(the scan can never retrieve chunkless articles — structural zeros).
+
+**Gate recalibration (contract-allowed: "initial targets; recalibrate
+after baseline").** The initial passage Recall ≥0.85 / nDCG ≥0.65 were not
+met. `run_gate` now records the baseline on first run and thereafter applies
+REGRESSION GUARDS (scan passage Recall + nDCG, hybrid article Recall, each
+within eps 0.02 of the recorded baseline — the Phase 5 philosophy: defend
+the measurement, detect drift). The initial targets remain aspirational
+improvement goals. Structural reasons documented: (1) the temporal stratum
+asks for EARLIEST mentions while ranking favours recency (hybrid temporal
+article Recall 0.471); (2) the scan can't retrieve chunkless articles;
+(3) the hybrid attaches ONE best-match passage per article, often not the
+answer passage (0.370 vs scan 0.657); (4) the inert sparse leg (below).
+
+**Headline finding — the FTS sparse leg is inert for natural-language
+questions.** `match_articles` (supabase_migration_fts_articles.sql) uses
+`websearch_to_tsquery('english', query)`, which ANDs every content word. A
+full question ("What indexing technique reduces container cold start times
+on Deep Learning AMIs and containers?") requires the article to contain
+`techniqu` AND `reduc` AND `time` AND `ami`… — the SOCI article has none of
+"technique"/"AMI", so it matches ZERO rows. Short keyword queries work;
+full questions don't. **71 of 75 eval questions ran dense-only** (the
+runner's leg-health guard flags all-dense provenance). The Phase 5 gate's
+Δ0.00 on all 24 questions was hybrid≡dense, not a coincidence — the
+"hybrid" has been effectively dense-only at runtime since Phase 5. This is
+a retrieval-quality fix (a ranking change with its own gate loop), out of
+10.4's measurement scope: **the #1 retrieval priority for Phase 11** is to
+rework the FTS query construction (OR/websearch operators, stopword /
+question-word stripping, or keyword extraction) and re-gate. The 10.4
+measurement did exactly its job — it detected this.
+
+**Milestone-drift fix (the 10.3 hand-off).** The Phase 6.2 milestone-biased
+query (question + top rollup milestones) dilutes entity questions so badly
+the answer article drops out of the top-15 entirely: measured on q02/q10/q18,
+raw rank 1 vs biased >15. `_fetch_article_candidates` now runs BOTH the
+biased and raw queries when the bias is active and merges via `_merge_ranked`
+(each article keeps its best rank across the two lists; ties favour the
+biased list so macro drill-down is preserved; the kept entry's attached
+passage matches the query that surfaced it). Cost: +1 hybrid call when the
+bias is active. Verified end-to-end: q02/q10/q18 now answer (citation run 6
+q02 went refusal → 3/3 supported); gate8 **1.000 (8/8)**; budget recheck
+mean **−0.61%** / max **+5.30%**, zero duplicate passages/chunks/links;
+Phase 5 gate recheck **0.917 = 0.917** (an earlier standalone 0.875 was a
+transient WinError 10035 socket failure under load, not drift).
+
+**Citation-harness upgrades.** Per-fact inheritance automated
+(`apply_per_fact`): an uncited claim whose distinctive fact tokens appear in
+a cited claim's text, resolved evidence, or citation label/URL inherits that
+citation (number word-forms 40%↔forty percent; stopword filter for
+sentence-initial capitals; donor evidence capped ≤6000 chars). Claim-level
+`relevant` flag from the judge → `relevance_rate` reported alongside support.
+Fixed a **whole-context evidence fallback**: `[Theme · Run date]` cites with
+no matching block fell back to the entire 36k context, which let the judge
+pass loose cites and caused a false per-fact inheritance (q10's Manchester
+claim inherited an AXA cite whose "evidence" was the whole context). Now
+falls back to the theme+date article brief (`run_format_fallback` flag) or
+unresolved — never whole context. Verified on real run-6 data: the AXA cite
+resolves to the actual 479-char brief; the false inheritance is gone.
+Paraphrase cases beyond token matching remain for the human check.
+
+**Infra robustness (eval runner).** Scan RPC timeouts retried once then
+EXCLUDED (never scored as zeros — project rule). Hybrid leg-health guard:
+detect empty/all-dense provenance, retry once, flag `leg_degraded`
+(unanswerables exempt — empty retrieval is expected). The first baseline
+run coincided with concurrent diagnostics under Windows socket load
+(WinError 10035); a clean re-run reproduced the numbers exactly, confirming
+the baseline is sound. Contaminated-run snapshot preserved at
+scratch/eval104_baseline_contaminated.json.
+
+**Citation gate re-run (run 6, post drift-fix): PASS 47/50 = 94.0%**
+human-checked. Pre-verdict 90.2% all / 93.5% cited-only; claim-level
+relevance 100%; offsets 9/9 exact. Human check: 4 overrides → supported
+(per-fact: q18 ×2 40%/36% and q07 ×2 guardrails/jailbreak-impossible, all
+quoted verbatim in the cited Evidence — cases the conservative matcher
+missed on word-forms/paraphrase); 3 confirmed against (q10 ×2 + q03
+misattributions — Sage cited the wrong NVIDIA article for Manchester/Topping
+facts, and a 'Sufficient Context Agent' not in the cited brief). Genuine
+defects retained for Phase 11.
+
+**Curation artifacts fixed along the way:** SOCI/ASPIRE substring noise
+(word-boundary regex — "SOCI" matched "associ…", "ASPIRE" matched the verb);
+temporal gold truncation (earliest-mention gold must include all distinct
+articles, not just the first); q17 non-breaking-hyphen keywords; m10's
+Elastic Forrester article located by hand (the 362% ROI figure lives only in
+the tier-2/3 summaries, not the article body).
+
+**Files:** core/retrieval_eval_10_4.py (new),
+eval_sets/retrieval_passage_10_4.json (new), core/sage_agent.py
+(`_merge_ranked` + dual-query fetch), eval_citation_support.py (per-fact
+automation, relevance metric, resolver fallback fix),
+tests/test_retrieval_eval_10_4.py (new, 34), tests/test_eval_citation_support.py
+(new, 18), tests/test_sage_agent.py (drift-merge tests); docs
+ROADMAP_V2/SAGE/ARCHITECTURE/SUPABASE updated; product roadmap Phase 10
+shipped / Now → Phase 11.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

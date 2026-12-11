@@ -6,6 +6,72 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-11 — Phase 10.4: the eval that caught our "hybrid" search running on one engine
+
+Labels: retrieval, evals, sage, supabase
+
+**The short version**: We built the measurement we'd been promising since Phase 10.2 — 88 questions with the right article *and the right paragraph* labelled as the answer, scored at both levels. Then it immediately earned its keep: it revealed that our "hybrid" search has been running **dense-only** for natural-language questions, because the keyword leg silently matches nothing. It also let us fix a real drift bug, and re-pass the citation gate at **94.0%** human-checked.
+
+### Why a new eval was needed
+
+The old retrieval gate asked one question: *did the expected keywords show up somewhere in the top-10 titles and summaries?* That's a haystack test — it passes if the right words appear in *any* retrieved article, even the wrong one. It can't tell you whether the reader gets the actual answer passage. Phase 10.2/10.3 added a passage layer; we needed a measurement that could see it.
+
+```
+OLD — keyword haystack              NEW — gold article AND passage
+  question → top-10 articles          question → top-10 articles
+  "soci" in any title+summary? ✓        is the GOLD article in the top-10?
+  (passes on the wrong article)         is the GOLD passage the one attached?
+                                        Recall@10 · nDCG@10 · MRR, both levels
+```
+
+88 questions, stratified: entity 37, conceptual 11, temporal 17, multi-hop 10, unanswerable 13. Gold labels are copy-aware — the archive stores re-ingested articles as separate rows sharing a link, so finding *any* copy counts the article as found, and equivalent passages across copies count as one. The 13 unanswerables were verified absent from the archive and are scored separately (they never dilute the averages). Two arms: the **runtime hybrid** (passage recall is strict — the one attached passage must be the gold one) and a **passage-scan** instrument (the global chunk RPC, kept out of runtime by 10.3's additive contract).
+
+### The finding: one engine, not two
+
+"Hybrid" means two legs — keyword (FTS) + meaning (dense) — fused. The eval's leg-health diagnostic flagged **71 of 75 questions as dense-only**. The keyword leg was returning nothing. Why?
+
+```
+match_articles uses websearch_to_tsquery('english', query)
+  → ANDs EVERY content word of the question
+
+"What indexing technique reduces container cold start times
+ on Deep Learning AMIs and containers?"
+  → article must contain: techniqu AND reduc AND time AND ami AND …
+
+the SOCI article: "Reducing container cold start times using SOCI
+                   index on DLAMI and DLC"
+  → has "reduc", "time", "container" … but NOT "techniqu", NOT "ami"
+  → ZERO matches
+```
+
+Short keyword queries work fine; full natural-language questions match nothing, because no article contains every word of the question. So the sparse leg has been inert at runtime, and "hybrid" has effectively been dense-only since Phase 5 — the old gate's perfect dense↔hybrid agreement wasn't a coincidence, it was identity. The new eval did exactly what a measurement should: it caught something everyone had assumed was working. Fixing the FTS query construction is now the **#1 retrieval priority for Phase 11** (it's a ranking change with its own gate loop, so it sits outside 10.4's measurement scope).
+
+### The drift bug the eval let us fix
+
+The 10.3 audit had flagged three entity questions (q02/q10/q18) that Sage refused. Diagnosis: the Phase 6.2 "milestone-biased" query — question plus top rollup milestones — dilutes entity questions so badly the answer article falls out of the top-15 entirely:
+
+```
+q02 "What Arabic speech model did TII release…?"
+  RAW query:     Falcon-ASR article at rank 1
+  BIASED query:  Falcon-ASR nowhere in top-15  ← Sage never sees it → refuses
+```
+
+Fix: when the bias is active, run **both** queries and merge — each article keeps its best rank across the two lists (ties favour the biased list, so macro drill-down is preserved). All three questions now answer; q02 went from refusal to **3/3 supported**. gate8 re-ran at **1.000 (8/8)**, the context budget actually *shrank* on average (−0.61%, max +5.30%, zero duplicates), and the Phase 5 gate held at 0.917 = 0.917.
+
+### Honest numbers, honest targets
+
+The baseline came in at passage Recall **0.657** / nDCG **0.547** (scan arm) — below the initial 0.85 / 0.65 targets. The contract anticipated this ("recalibrate after baseline"), so the gate now **defends the recorded baseline** (regression guards, ±0.02 — the Phase 5 philosophy) and keeps 0.85 / 0.65 as aspirational goals. The structural reasons are documented, not hidden: the temporal stratum asks for *earliest* mentions while ranking favours recency; the scan can't retrieve articles with no chunks; the hybrid attaches one best-match passage that often isn't the answer passage; and the inert sparse leg. Two clean runs reproduced the numbers to three decimals — the baseline is sound, not an artefact.
+
+### The citation gate, re-passed
+
+With the drift fix in, the citation harness re-ran (run 6): 90.2% all-claims / 93.5% cited-only pre-verdict, claim-level relevance 100%. The human check applied the standards settled in 10.3 — **per-fact-within-the-reply** (a Direct Answer sentence whose fact is quoted in the cited Evidence is supported) and question-relevance. Four overrides to supported (q18's 40%/36% and q07's guardrails/jailbreak claims, all quoted verbatim in Evidence — cases the conservative automated matcher missed on word-forms and paraphrase); three misattributions confirmed against. **47/50 = 94.0% → PASS.** We also automated the per-fact inheritance and fixed a whole-context evidence fallback that had caused one false inheritance.
+
+### Result
+
+Phase 10 is complete: full-text archive → passage library → passage citations → a measurement that can see them. The eval's first act was to catch our hybrid running on one engine and a drift bug that made Sage refuse answerable questions — both now on the record, the drift fixed, the FTS fix queued for Phase 11. Next: measurement you can trust — paired A/B comparisons, repeated runs, human-calibrated judging.
+
+---
+
 ## 2026-12-11 — Phase 10.3: citations you can open, and the gates that made us earn them
 
 Labels: retrieval, sage, evals, supabase

@@ -497,6 +497,13 @@ older-tier budget (surplus flows back to condensed blocks). **Drill-down:**
 the hybrid article leg receives a milestone-biased query (question + top
 milestones of the most relevant rollups, temporal tokens stripped so they
 can't poison bounds parsing); the FTS fallback keeps the raw question.
+**10.4 drift fix:** the bias can dilute entity questions so badly that the
+answer article drops out of the top-15 entirely (measured on q02/q10/q18:
+raw rank 1, biased >15). When the bias is active, `_fetch_article_candidates`
+now runs BOTH queries and merges via `_merge_ranked` — each article keeps
+its best rank across the two lists (ties favour the biased list, so macro
+drill-down is preserved; the kept entry's attached passage matches the
+query that surfaced it). Cost: +1 hybrid call when the bias is active.
 Kill switch `sage_tier3_enabled` restores byte-identical pre-6.2 assembly.
 Knobs: `get_sage_settings()`. Stats: `tier3_block_count` / `tier3_months`
 in the builder dict, surfaced in the grounding caption. Gate:
@@ -509,7 +516,15 @@ Sage's Tier-1 article evidence is retrieved by `hybrid_search()`:
 
 - **Sparse leg:** `match_articles` Postgres FTS RPC (Phase 2.3), ranked by
   `ts_rank`. Pure matches only — no newest-first window fallback inside a
-  fusion leg (`SupabaseManager.match_articles_fts`).
+  fusion leg (`SupabaseManager.match_articles_fts`). **⚠️ 10.4 finding:
+  effectively inert for natural-language questions.** The RPC uses
+  `websearch_to_tsquery('english', query)`, which ANDs every content word, so
+  a full question matches zero articles (no article contains every word of
+  the question). Short keyword queries work; full questions don't. The 10.4
+  eval measured 71/75 questions running dense-only — the runtime "hybrid" is
+  effectively dense-only, and the Phase 5 gate's dense↔hybrid Δ0.00 was
+  identity, not agreement. Reworking the FTS query construction is the #1
+  retrieval priority for Phase 11 (a ranking change with its own gate loop).
 - **Dense leg (5.1):** the question is embedded through the gateway's
   EMBEDDING route (Cloudflare BGE, 768 dims) and looked up via
   `match_article_embeddings` v2, which joins article metadata and applies

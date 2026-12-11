@@ -217,7 +217,7 @@ PROGRAMS = [
             {
                 "number": "10",
                 "title": "Evidence depth",
-                "status": STATUS_IN_PROGRESS,
+                "status": STATUS_SHIPPED,
                 "headline": "Read the article, not the teaser.",
                 "user_value": (
                     "Ask “what exactly did they say?” and get the "
@@ -232,8 +232,8 @@ PROGRAMS = [
                      "26,465 passages from 4,909 articles, each searchable by meaning — so a question can land on the right paragraph."),
                     ("10.3", "Passage-level answers and citations", STATUS_SHIPPED,
                      "Sage cites the exact supporting passage — verbatim excerpts with stored offsets, no duplicates, behind a kill switch. Citation support: 96.0% on 50 human-checked claims."),
-                    ("10.4", "Retrieval evaluation upgrade", STATUS_PLANNED,
-                     "A passage-level question set proves the improvement and guards later changes."),
+                    ("10.4", "Retrieval evaluation upgrade", STATUS_SHIPPED,
+                     "88 questions with gold article + passage labels; Recall/nDCG/MRR at both levels, baseline recorded and guarded. Caught the inert FTS leg and fixed the milestone-drift bug."),
                 ],
             },
             {
@@ -310,32 +310,33 @@ PROGRAMS = [
 NOW_NEXT_LATER = [
     {
         "lane": "Now",
-        "icon": "🧪",
-        "title": "Phase 10.4 — retrieval evaluation upgrade",
+        "icon": "📐",
+        "title": "Phase 11 — measurement you can trust",
         "body": (
-            "Prove passage retrieval works with a passage-level question set "
-            "(gold articles and passages), record the baseline, and fix the "
-            "entity-question drift the 10.3 audit surfaced."
+            "Replace coincidental scores with paired A/B comparisons, repeated "
+            "runs, and human-calibrated judging. First priority: re-enable the "
+            "FTS sparse leg the 10.4 eval found inert for natural-language "
+            "questions, so hybrid search truly runs on two engines."
         ),
     },
     {
         "lane": "Next",
-        "icon": "📐",
-        "title": "Phase 11 — measurement you can trust",
+        "icon": "🗞️",
+        "title": "Phases 12–13 — stories and exact answers",
         "body": (
-            "Replace coincidental scores with paired A/B comparisons, "
-            "repeated runs, and human-calibrated judging; count unanswerable "
-            "questions and check citations for real support."
+            "Group related coverage into stories with a source count and "
+            "timeline, and answer counts, lists, and timelines precisely from "
+            "a structured index with read-only tools."
         ),
     },
     {
         "lane": "Later",
         "icon": "🗓️",
-        "title": "Phases 12–15 — from reading to routine",
+        "title": "Phases 14–15 — delivery and hardening",
         "body": (
-            "Group news into stories, answer counts and timelines exactly, "
-            "deliver a daily digest with watchlists, and harden access so the "
-            "product is safe to share."
+            "Deliver a daily digest with watchlists and a counterpoint view, "
+            "then harden access — private conversations, closed anonymous "
+            "writes, enforced CI, and self-reported health and cost."
         ),
     },
 ]
