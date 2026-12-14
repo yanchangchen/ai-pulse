@@ -1,0 +1,310 @@
+# Evaluation, Guardrails & Gates
+
+**The single reference for how AI Pulse measures quality, what protects it at runtime, and which gates must pass before shipping.**
+
+This page is the map. It does not replace the deep-dive docs:
+
+| For | Read |
+|---|---|
+| Run-quality judges, page 7 execution model, remediation | [QUALITY_EVALUATION.md](QUALITY_EVALUATION.md) |
+| Sage assembly, deep pipeline, gate 8 shipping rule, knobs | [SAGE.md](SAGE.md) |
+| The 4-pass classification waterfall | [ARCHITECTURE.md](ARCHITECTURE.md#the-4-pass-waterfall-coreclassifierpy) |
+| Planned phase deliverables and sequencing | [ROADMAP_V2.md](ROADMAP_V2.md) |
+
+---
+
+## 1. Canonical vocabulary (read this first)
+
+Three different things in this codebase have historically been called "gate". They are not interchangeable.
+
+| Term | What it is | Examples |
+|---|---|---|
+| **Classifier gate** | One **routing pass** in the 4-pass classification waterfall. Every article visits these in order; the first confident match wins. It is not a pass/fail quality verdict. | classifier gate 1 (keywords), classifier gate 2 (TF-IDF), classifier gate 3 (LLM), classifier gate 4 (heuristic) |
+| **Evaluation gate** | A **quality gate with a pass/fail verdict**, run by an evaluation harness on a question set. It compares two configurations (or the current code against a recorded baseline) and snapshots the result. | evaluation gate 7 (deep vs fast), evaluation gate 8 (standing regression), evaluation gate 9 (paired A/B, planned) |
+| **Guardrail** | A **runtime self-protection**: it changes behaviour automatically when a measured signal crosses a threshold, and can revert. Not a ship/no-ship decision. | Sage grounding guard, auto-remediation, budget/latency caps |
+
+Related terms:
+
+- **Kill switch** — a settings flag that restores the previous path immediately (`passage_retrieval_enabled`, `hybrid_retrieval_enabled`, etc.). Every new retrieval/prompt/assembly path ships behind one.
+- **Judge** — the scoring component inside an evaluation: an LLM-as-judge or a deterministic check.
+- **Snapshot** — the persisted run record in `app_settings` (and often `llm_calls`) that a gate verdict and the Eval Sets page read.
+- **Pair** — the same question answered under two configurations in one run, so the comparison is same-day and same-archive.
+
+**Naming rules for new docs, code comments, and PR descriptions:**
+
+1. Write **"classifier gate N"** only for the four waterfall passes.
+2. Write **"evaluation gate N"** for every pass/fail quality gate.
+3. Write **"guardrail"** for automatic runtime protection, and **"kill switch"** for the revert flag.
+4. Never write a bare "gate" — say which kind.
+
+> **Compatibility note (2026-12-14).** Existing persisted keys (`gate_1_keyword`, `gate_stats_history`, snapshot arm `gate8`, `gate_passed`) keep their names for data compatibility. User-facing docs and CLI now use the explicit terms. The CLI accepts both spellings: `--eval-gate7` is the preferred form, `--gate7` remains a legacy alias. Gate numbers are inherited CLI-arm names: 6.2, 7 and 8 match their originating phases; the planned **9** continues the sequence (it is introduced in Phase 11.4, not Phase 9). There is no evaluation gate 1–6 — the earlier gates are named by phase/harness (Phase 3 retrieval gate, Phase 4 capacity/ranking gates, Phase 5 hybrid gate).
+
+---
+
+## 2. Classifier gates (routing, not quality)
+
+For contrast, these are the four **classifier gates** in `core/classifier.py`. They route each article to a theme; none of them has a pass/fail quality verdict.
+
+| Classifier gate | Stage | Method |
+|---|---|---|
+| **Classifier gate 1** | Keywords | Weighted keyword matching (integer weights 1–3); highest score wins. Deterministic. |
+| **Classifier gate 2** | TF-IDF | Cosine similarity against synthetic theme documents (`core/tfidf_classifier.py`). Sub-millisecond. |
+| **Classifier gate 3** | LLM | Gateway classification with fallback + provenance; cross-run cache hits tallied in `gate_3_cache_hits`. |
+| **Classifier gate 4** | Heuristic | `find_closest_theme()` relaxed soft match for articles that missed the first three. |
+
+- **Deterministic mode** skips classifier gate 3. The UI suggests switching when classifier gate 3 (LLM) catches <5% of articles for five consecutive runs (`gate3_auto_disable_threshold`).
+- Counts persist in `app_settings.gate_stats_history` (last 20 runs) and render on page 7 as **Latest Classifier Gate Stats**.
+- Ranking (Phase 4.6) uses a `gate_confidence_weight` bonus derived from the classifier-gate mix; Supabase-restored articles carry no gate and are neutral.
+- Implementation detail: [ARCHITECTURE.md](ARCHITECTURE.md#the-4-pass-waterfall-coreclassifierpy).
+
+**There is no classifier gate 5 or higher, and classifier gates 1–4 are unrelated to evaluation gates 6.2/7/8/9.**
+
+---
+
+## 3. Evaluation approaches (implemented)
+
+### 3.1 At a glance
+
+| # | Evaluation | What it measures | Runs at | Harness / entry point | Result surface |
+|---|---|---|---|---|---|
+| 1 | **Run-quality judge suite** | Theme sorting, summary faithfulness, uniqueness, grounding, structure, coverage, temporal coherence | On demand (page 7) | `core/evaluator.py` + `core/eval_controller.py` | `quality_evaluations`, page 7 |
+| 2 | **Sage chat-time faithfulness** | Whether each reply is grounded in the context it actually received | Every grounded reply | `record_sage_faithfulness()` (`core/evaluator.py`) | `sage_evaluations`, page 7 |
+| 3 | **Sage macro eval** | Faithfulness / coverage / cost / latency of the fast and deep Sage paths | Manual | `python -m core.sage_eval` | `app_settings.sage_eval_latest`, Eval Sets |
+| 4 | **Retrieval hit-rate eval** | Recall@10 of the 24-question labelled set | Manual | `python -m core.retrieval_eval` | `app_settings.retrieval_eval_latest`, Eval Sets |
+| 5 | **Passage retrieval eval** | Article and passage Recall@10 / nDCG@10 / MRR on 88 stratified questions | Manual | `python -m core.retrieval_eval_10_4` | `app_settings.retrieval_eval_10_4_latest`, Eval Sets |
+| 6 | **Citation-support eval** | Whether each atomic claim is supported by the evidence the reply saw | Manual | `python eval_citation_support.py` | `app_settings.citation_support_latest`, audit sheet |
+| 7 | **Content-extraction eval** | Full-text extraction yield, failure taxonomy, fetch latency, robots compliance | Manual | `python eval_content_extraction.py` | Printed / JSON report |
+| 8 | **Capacity eval** | Coverage and processed fraction under different article caps | Manual | `python eval_capacity_gate.py` | `scratch/eval_4_4_results.json` |
+| 9 | **Ranking eval** | Which articles are fed: source diversity, duplicates, age, overlap | Manual, deterministic | `python eval_ranking_gate.py` | `scratch/eval_4_6_results.json` |
+
+### 3.2 Run-quality judge suite (7 metrics)
+
+Three LLM judges (Categoriser, Faithfulness, Uniqueness) run concurrently through the gateway (`TaskType.EVALUATE`), plus four deterministic checks (Grounding, Structural Compliance, Coverage, Temporal Coherence). Judge failures are **excluded from the metric**, never scored as zeros; a judge that can score nothing is marked `skipped`. Full metric table and page-7 execution model: [QUALITY_EVALUATION.md](QUALITY_EVALUATION.md).
+
+### 3.3 Sage chat-time faithfulness
+
+One `TaskType.EVALUATE` call per grounded reply, fire-and-forget on a daemon thread. Only successful judgments insert a `sage_evaluations` row. The rolling mean of the last 20 judgments feeds the grounding guard and is one of the two baselines evaluation gate 8 defends. Rows carry `answer_mode` (`fast` / `deep`) so the two paths can be compared. Judge context truncation is `EVAL_SAGE_CONTEXT_CHARS = 60000` (raised from 8000 in Phase 8 after the 8k prefix systematically scored recent citations unsupported).
+
+### 3.4 Sage macro eval (`core/sage_eval.py`)
+
+Eight multi-month questions from `eval_sets/sage_macro_faithfulness.json`. Three arms:
+
+- `legacy` — pre-6.2 assembly (`sage_tier3_enabled=False`), byte-identical control.
+- `tier3` — live fast-path defaults.
+- `deep` — Phase 7 Scout → Analyst → Fact-Checker pipeline.
+
+Each answer is judged against **its own arm's** assembled context. Eval rows never enter the rolling `sage_evaluations` baseline. Cost: 8 questions × 2 arms × (1 chat + 1 judge) = 32 LLM calls per side-by-side run.
+
+### 3.5 Retrieval evals
+
+- **Hit-rate eval** (`core/retrieval_eval.py`): 24 curated questions (`eval_sets/retrieval_hit_rate.json`), Recall@10 at article level; dense and hybrid arms; optional `--gate` side-by-side.
+- **Passage eval** (`core/retrieval_eval_10_4.py`): 88 questions stratified entity 37 / conceptual 11 / temporal 17 / multi-hop 10 / unanswerable 13 (`eval_sets/retrieval_passage_10_4.json`). Gold **article and passage** labels; copy-aware families. Metrics at both levels. Arms: `hybrid` (runtime, strict attached-passage) and `passage-scan` (global `match_article_chunks` instrument). Unanswerables are verified absent and excluded from averages.
+
+### 3.6 Citation-support eval (`eval_citation_support.py`)
+
+18 questions (8 macro + 10 entity/number). Extracts each reply's atomic factual claims with their citations as written, resolves every citation to the exact evidence the reply saw, judges support through the EVALUATE route, and verifies chunk offsets. Writes a 50-claim stratified human-check sheet to `eval_sets/citation_support_10_3_audit.md`. Judge verdicts are **pre-verdicts**; the gate is the human-checked rate. 10.4 upgrades: per-fact inheritance (`apply_per_fact`) and a claim-level `relevant` flag (`relevance_rate`).
+
+### 3.7 Component evals
+
+- **Content extraction (10.1):** per-source yield, failure taxonomy, fetch p95, robots violations.
+- **Capacity (4.4):** same-pool arms A/B/C (cap 12 vs cap 50 vs cap 50 + longer snippets); deterministic coverage judge.
+- **Ranking (4.6):** same-pool deterministic before/after; no LLM calls, because ranking changes *which* articles are fed, not capacity.
+
+---
+
+## 4. Evaluation gates
+
+### 4.1 Gate inventory
+
+| Evaluation gate | Phase | Command | Comparison | Pass rule | Snapshot |
+|---|---|---|---|---|---|
+| **Retrieval hit-rate gate** | 3 | `python -m core.retrieval_eval` | dense retrieval vs labelled set | Recall@10 recorded as the baseline (0.833 → 0.917 on the curated set) | `retrieval_eval_latest` |
+| **Capacity gate** | 4.4 | `python eval_capacity_gate.py` | legacy cap-12 vs cap-50 vs longer snippets | coverage gain measured on the same pool; the absolute ≥70% target stayed open for 4.5 | `scratch/eval_4_4_results.json` |
+| **Map-reduce coverage gate** | 4.5 | `python eval_capacity_gate.py` (arm D) | chunked overflow vs cap-50 | coverage ≥70% | `scratch/eval_4_4_results.json` |
+| **Ranking gate** | 4.6 | `python eval_ranking_gate.py` | all 4.6 signals off vs on | better source diversity / age / duplicate suppression at similar overlap | `scratch/eval_4_6_results.json` |
+| **Phase 5 hybrid gate** | 5 | `python -m core.retrieval_eval --gate` | dense vs hybrid, same day | hybrid Recall@10 ≥ dense − ε; p95 ≤ 3s | `retrieval_eval_latest` |
+| **Evaluation gate 6.2** | 6.2 | `python -m core.sage_eval --eval-gate` (legacy `--gate`) | legacy vs tier3 assembly | faithfulness no-regression (ε 0.02); chars/covered-month reduced ≥30%; coverage ≥0.75; ≥6 scored/arm | `sage_eval_latest` |
+| **Evaluation gate 7** | 7 | `python -m core.sage_eval --eval-gate7` (legacy `--gate7`) | fast vs deep pipeline | deep faithfulness ≥ fast − 0.02; coverage ≥0.75; mean latency ≤60s; ≥6 scored/arm | `sage_eval_latest` |
+| **Evaluation gate 8** | 8 | `python -m core.sage_eval --eval-gate8` (legacy `--gate8`) | current code vs live rolling baseline **and** previous gate8 snapshot | no regression, ε 0.02; ≥10 baseline judgments required | `sage_eval_latest` (arm `gate8`) |
+| **Extraction gate** | 10.1 | `python eval_content_extraction.py` | 200-article stratified sample | success ≥80%; failure ≤10%; median chars ≥1,500; p95 fetch ≤3s; zero robots violations | printed/JSON report |
+| **Chunk-quality gate** | 10.2 | chunk stats + backlog queries | chunk corpus vs design limits | no empty/over-cap chunks; storage projection ≤300MB/12mo; embedding backlog 0; idempotent re-embed | Supabase tables + phase notes |
+| **Citation-support gate** | 10.3 | `python eval_citation_support.py` | claims vs the exact evidence seen | human-checked support ≥0.9 | `citation_support_latest` |
+| **Passage retrieval gate** | 10.4 | `python -m core.retrieval_eval_10_4 --gate` | baseline ± regression guards; hybrid vs passage-scan | recorded baseline defended at ±0.02; aspirational Recall@10 ≥0.85, nDCG@10 ≥0.65 | `retrieval_eval_10_4_latest` |
+| **Evaluation gate 9** *(planned)* | 11.4 | `python -m core.sage_eval --eval-gate9` (planned; legacy `--gate9`) | paired A/B, 3 seeds, bootstrap 95% CI | A/A false-positive rate <10%; 5% injected degradation detected in ≥80% of 20 trials | `sage_eval_latest` (planned) |
+
+### 4.2 Recorded outcomes (for orientation, not a substitute for the docs)
+
+| Gate | Recorded verdict |
+|---|---|
+| Phase 3 retrieval | Recall@10 **0.833** (2026-11-10 seed set) → **0.917** (2026-11-27 curated 24-question set) |
+| Phase 4.4 capacity | narrative-only coverage **38.4% → 54.9%**; processed fraction 22% → 81% |
+| Phase 4.5 map-reduce | coverage **74.1%** (≥70% cleared); processed 251/274 (92%) |
+| Phase 4.6 ranking | distinct sources 19 → 24; mean age 7.27 → 6.34 days; 0 duplicate pairs fed |
+| Phase 5 hybrid | dense **0.875** = hybrid **0.875**; p95 **1918ms** ≤ 3000ms |
+| Evaluation gate 6.2 | faithfulness **0.925 → 0.975**; chars/covered-month **−80%**; coverage 0.90 |
+| Evaluation gate 7 | deep **0.950** vs fast **0.900**; coverage 0.90; mean latency 44.1s |
+| Evaluation gate 8 | standing gate; last recorded macro mean **0.925–1.000** across Phases 8–10 |
+| Citation support | run 5 **48/50 = 96.0%** human-checked; run 6 (post-10.4 fixes) **47/50 = 94.0%** |
+| Passage retrieval | hybrid article Recall **0.662** / attached-passage **0.370**; passage-scan Recall **0.657** / nDCG **0.547**; baseline guarded at ±0.02 |
+
+### 4.3 Gate mechanics (shared rules)
+
+1. **Same-day controls.** A comparison is valid only against the same archive on the same day. Stale snapshots are context, not controls. The Phase 5 methodology — stash → gate → restore → gate — distinguishes a real change from run variance.
+2. **Guard, don't chase.** Once a baseline is recorded, the gate defends it within epsilon (currently 0.02). Aspirational targets remain visible but do not block on noise.
+3. **Eval isolation.** Evaluation rows never enter the rolling baseline that production guardrails read.
+4. **Snapshots are durable.** Verdicts persist to `app_settings` and render on Eval Sets; they survive local restarts and redeploys.
+5. **The judge is an instrument.** Changing the judge model or prompt is a product change: version it with the eval snapshot. The same-prompt variance observed in Phase 9 (0.887–1.000 against ε = 0.02) is why Phase 11 exists.
+6. **Document with the code.** Each closed gate updates this page, the focused doc, and the phase notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+
+---
+
+## 5. Guardrails (runtime)
+
+These protect quality automatically; they are not gates and do not require a human verdict.
+
+### 5.1 Sage grounding guard (`core/sage_guard.py`)
+
+| Signal | Action | Revert |
+|---|---|---|
+| Rolling faithfulness mean (last 20) **< 0.80** with ≥10 judgments | `sage_strict_grounding`: cite-or-drop mandate + temperature cap 0.2 in both Sage modes | rolling mean **≥ 0.85** (hysteresis) clears the flag automatically |
+
+- **Disabled by default**, armed by the 🛡️ toggle on Quality Evaluation.
+- Every action is audited to `app_settings.sage_grounding_state` (history capped at 20) and surfaced as a status card on page 7.
+- Scout/revision keep their own 0.3 temperature; only answer/draft calls are capped.
+
+### 5.2 Auto-remediation (`core/auto_remediation.py`)
+
+Opt-in, bounded, reversible (`auto_remediation_enabled`):
+
+| Trigger | Action | Bound |
+|---|---|---|
+| Faithfulness < threshold | strict anti-hallucination mode on; temperature → 0.1 | never raises temperature back |
+| Coverage < threshold | `max_tokens` += 500 | hard cap 2500 |
+| Per-theme classifier < threshold | apply evaluation keyword suggestions | ≤5 terms/theme/round; weight ≤2 (weight-3 stays human-approved); one experiment per theme |
+
+Rollback: if a theme's score drops below the pre-experiment baseline, the auto-applied terms are removed and that theme is skipped for the round (no oscillation). State lives in `data/auto_remediation_state.json`; every action is recorded in `raw_metrics.auto_remediation`.
+
+### 5.3 Judge-failure semantics
+
+- LLM judge errors, unparseable responses, unmatched pairs, and failed pairs are **counted and excluded**, never scored as zeros.
+- A judge that scores nothing is marked `skipped`; charts render a gap, not a fabricated 1.0.
+- A judge outage must never masquerade as mass hallucination or perfect uniqueness.
+
+### 5.4 Budget, latency, and degradation guardrails
+
+| Guardrail | Limit / behaviour |
+|---|---|
+| Retrieval latency | p95 ≤ 3s (Phase 5 and 10.3 gates) |
+| Context budget | passage evidence growth ≤10% vs the prior baseline (10.3) |
+| Storage | 12-month projections checked at each evidence-layer gate (10.2 ≈270–300MB) |
+| Gateway | per-request timeouts + hard wall-clock deadline bounding each fallback chain; health tracking |
+| Summariser | gateway → non-LLM extractive fallback; fallback ledger marks only actually-surfaced articles |
+| Extraction | trafilatura → readability → RSS summary; `content_status` records `full` / `summary_only` / `failed` |
+| Embeddings | resumable backfill; quota-aware context-fit bypass; missing vectors degrade to the previous path |
+| Deep research | any stage failure degrades (`sage_deep_research_enabled`); the Analyst surfaces a notice rather than a silent bad answer |
+| Cost posture | free-tier guardrails documented in ROADMAP_V2 §2.3; every phase does a budget check |
+
+### 5.5 Kill switches
+
+| Flag | Default | Reverts to |
+|---|---|---|
+| `hybrid_retrieval_enabled` | True | dense-only retrieval |
+| `passage_retrieval_enabled` | True | article-level evidence (no passage attachment) |
+| `sage_tier3_enabled` | True | pre-6.2 article-window assembly |
+| `sage_deep_research_enabled` | True | fast-path delegation |
+| `sage_exemplars_enabled` | True | no few-shot exemplar block |
+| `sage_history_budget_enabled` | True | legacy unbounded verbatim conversation fold |
+| `sage_condense_enabled` | True | raw follow-up question to retrieval |
+| `sage_followups_enabled` | True | no suggested drill-down chips |
+| `sage_guard_enabled` | False | grounding guard inactive |
+| `auto_remediation_enabled` | False | no automatic remediation |
+| `content_extraction_enabled` | True | RSS-summary-only evidence |
+| `chunking_enabled` / `chunk_embedding_enabled` | True | article-level vectors only |
+| `monthly_synthesis_enabled` | True | no Tier-3 rollup job |
+| `classification_mode` = `deterministic` | `hybrid` | skip classifier gate 3 (LLM) |
+
+---
+
+## 6. Planned instruments (Phases 11–15)
+
+| Phase | Instrument | Gate |
+|---|---|---|
+| **11.1** | Paired A/B harness (`core/eval_ab.py`): config A vs B, 3 seeds, per-question pairing, bootstrap 95% CI, win rate | A/A shows no significant difference (FPR <10%); 5% injected degradation caught in ≥80% of 20 trials |
+| **11.2** | Human calibration set: 50–100 answers, 5-point rubric, git-tracked `eval_sets/human_calibration.json`, pinned judge model + prompt | Cohen's κ ≥0.6 or Spearman ≥0.7 vs the judge |
+| **11.3** | Citation precision/recall, link validity, refusal correctness on unanswerables | citation precision ≥0.9; refusal accuracy ≥0.8 |
+| **11.4** | Evaluation gate 9 integration; page 7 CI bands; shipping rule in [SAGE.md](SAGE.md) | every Phase 12–14 change uses the paired gate |
+| **12.1** | Story clustering | cluster precision/recall ≥0.85 on 100 hand-labelled pairs |
+| **12.2** | Story-aware briefs | repetition reduction ≥30%; no Coverage/faithfulness regression |
+| **12.3** | Change feed | change-feed precision ≥0.8 on 50 human-checked items |
+| **12.4** | Cluster/change-feed eval sets + explainability | same as 12.1/12.3, repeatable |
+| **13.1** | Entity/claim extraction | entity F1 ≥0.85 on 100 articles; alias-merge precision ≥0.9 |
+| **13.2** | Read-only query tools | tool-selection ≥0.9 on 50 questions; answer accuracy ≥0.85; zero write access; p95 <2s |
+| **13.3** | Sage router (retrieval / tool / both) | paired gate: no retrieval regression; tool questions +20pp |
+| **13.4** | Entity timeline UI | smoke + reader usefulness ≥4/5 on 10 entities |
+| **14.1** | Scheduled pipeline + health/SLO page | 14 consecutive clean runs; freshness <24h; app start <2s |
+| **14.2** | Digest and alerts | delivery ≥99%; ≥1 new story/day; link-open ≥5 of 7 days |
+| **14.3** | Personalization | A/B preference ≥70%; theme entropy within 10% of Full pulse |
+| **14.4** | Diversity and counterpoints | counterpoint coverage ≥50% on top-10; no faithfulness regression |
+| **15.1** | Auth/RLS security checklist | anon cannot write; cross-user reads denied; keys absent from logs/client |
+| **15.2** | CI | green on `main` for two weeks; a deliberately broken test fails the PR |
+| **15.3** | Observability/SLOs/cost | simulated failure triggers alert; cost/day within budget |
+| **15.4** | Maintainability | three largest modules split; restore drill succeeds; doc check passes |
+
+Per the sequencing contract, **evaluation gate 9 must replace absolute evaluation gate 8 for answer/assembly changes before Phase 12 starts**; gate 8 stays available for historical comparison only.
+
+---
+
+## 7. Where results live
+
+| Surface | What it shows |
+|---|---|
+| **Page 7 — Quality Evaluation** | Run judge history, rolling Sage faithfulness, classifier-gate stats, grounding-guard status, remediation controls |
+| **Page 9 — Eval Sets** | Every git-tracked question set, latest snapshot score, gate verdict, runner command |
+| **Page 12 — Product Roadmap** | Product-language status of both programs |
+| `app_settings.sage_eval_latest` | Latest macro-eval / gate 7 / gate 8 verdict and per-question rows |
+| `app_settings.retrieval_eval_latest` | Latest hit-rate eval / Phase 5 gate |
+| `app_settings.retrieval_eval_10_4_latest` | Latest 88-question passage eval |
+| `app_settings.citation_support_latest` | Latest citation-support verdict |
+| `app_settings.sage_grounding_state` | Grounding-guard action audit (capped history) |
+| `quality_evaluations` / `sage_evaluations` | Per-run and per-reply judge rows |
+| `llm_calls` | Cost, latency, model, and provenance for every LLM call (including eval runs) |
+
+---
+
+## 8. Runbook (cheat sheet)
+
+```bash
+# --- Evaluation gates ---
+python -m core.sage_eval --eval-gate        # evaluation gate 6.2 (legacy: --gate)
+python -m core.sage_eval --eval-gate7       # evaluation gate 7 (legacy: --gate7)
+python -m core.sage_eval --eval-gate8       # evaluation gate 8, standing regression (legacy: --gate8)
+python -m core.retrieval_eval --gate        # Phase 5 hybrid retrieval gate
+python -m core.retrieval_eval_10_4 --gate   # Phase 10.4 passage retrieval gate
+python eval_citation_support.py             # Phase 10.3 citation-support gate
+
+# --- Evaluations without a pass/fail gate ---
+python -m core.sage_eval --arm tier3        # one macro-eval arm
+python -m core.retrieval_eval_10_4          # both retrieval arms
+python eval_content_extraction.py           # extraction yield
+python eval_capacity_gate.py                # coverage under different caps
+python eval_ranking_gate.py                 # deterministic ranking comparison
+```
+
+**Shipping rule:** any change to Sage context assembly or prompts runs evaluation gate 8 (gate 9 once Phase 11.4 lands) before shipping. Retrieval changes additionally run the relevant retrieval gate. See [SAGE.md](SAGE.md) §5.4.
+
+---
+
+## 9. Open instrument gaps
+
+These are known limits, recorded so no one mistakes a green gate for proven truth:
+
+1. **Variance exceeds epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. A pointwise judge cannot separate a small real regression from noise. Phase 11.1's paired harness is the fix.
+2. **No human calibration yet.** The judge is uncalibrated until Phase 11.2 records κ/Spearman against human ratings.
+3. **Faithfulness-to-context is not truth.** A reply can be faithful to an LLM-written rollup. Citation support (10.3) and answerability metrics (11.3) narrow this gap.
+4. **The FTS sparse leg is inert for natural-language questions.** `websearch_to_tsquery` ANDs every content word, so the runtime "hybrid" is effectively dense-only (10.4 headline finding). Re-enabling the sparse leg is the #1 retrieval priority for Phase 11.
+5. **Passage attachment is best-match, not answer-match.** The runtime attaches one best passage per article (10.3); the 10.4 eval showed it often is not the answer passage. Improving attachment is a later retrieval step.
+6. **Unanswerable questions are measured, not yet gated.** The 10.4 set reports refusal diagnostics; Phase 11.3 turns refusal correctness into a gate.
+
+---
+
+*When a new evaluation, gate, guardrail, or kill switch lands: update this page in the same change, then the focused doc and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).*

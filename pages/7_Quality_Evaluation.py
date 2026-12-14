@@ -258,7 +258,7 @@ def _render_evaluation_result(report, events: list) -> None:
         p3 = gates.get("gate_3_llm", 0)
         p4 = gates.get("gate_4_heuristic", 0)
 
-        st.markdown("##### 🚪 Classification Pipeline Gate Breakdown")
+        st.markdown("##### 🚪 Classifier Gate Breakdown (4-pass routing)")
         gc1, gc2, gc3, gc4 = st.columns(4)
         gc1.metric("Pass 1: Keyword", f"{p1}/{tot}", f"{p1/tot:.0%}" if tot else "0%")
         gc2.metric("Pass 2: TF-IDF", f"{p2}/{tot}", f"{p2/tot:.0%}" if tot else "0%")
@@ -1328,7 +1328,7 @@ with tab_cls:
 
     # Gate stats from the most recent run
     st.divider()
-    st.markdown("#### 📊 Latest Gate Stats")
+    st.markdown("#### 📊 Latest Classifier Gate Stats")
     gate_stats = get_latest_gate_stats()
     if gate_stats.get("total", 0) > 0:
         total = gate_stats["total"]
@@ -1348,7 +1348,7 @@ with tab_cls:
     history = cls_settings.get("gate_stats_history", [])
     if history:
         st.divider()
-        st.markdown("#### 📈 Gate Stats History (last 20 runs)")
+        st.markdown("#### 📈 Classifier Gate Stats History (last 20 runs)")
         import pandas as pd
         hist_df = pd.DataFrame(history)
         display_cols = [c for c in ["timestamp", "mode", "total", "gate_1_keyword", "gate_2_tfidf", "gate_3_llm", "gate_4_heuristic", "gate3_rate"] if c in hist_df.columns]

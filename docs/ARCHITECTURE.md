@@ -57,7 +57,7 @@ working.
 The classifier supports two modes, controlled from the **Quality Evaluation → 🧭 Classification Mode** tab (`config/custom_settings.json`):
 
 - **Hybrid (default):** Runs the full 4-pass waterfall (keywords → TF-IDF → LLM → heuristic). Used when you expect some articles to need LLM disambiguation.
-- **Deterministic:** Skips the LLM gate. Articles that miss keywords and TF-IDF go straight to the heuristic fallback. Ideal once keyword coverage is mature — gate stats are persisted and the UI suggests switching when the LLM gate catches fewer than 5% of articles for 5 consecutive runs.
+- **Deterministic:** Skips classifier gate 3 (LLM). Articles that miss keywords and TF-IDF go straight to the heuristic fallback. Ideal once keyword coverage is mature — gate stats are persisted and the UI suggests switching when classifier gate 3 catches fewer than 5% of articles for 5 consecutive runs.
 
 ```
 Hybrid:       Keywords → TF-IDF → LLM (Gateway) → Heuristic
@@ -65,6 +65,8 @@ Deterministic: Keywords → TF-IDF → Heuristic
 ```
 
 ### The 4-pass waterfall (`core/classifier.py`)
+
+These four passes are **classifier gates** — routing stages, not quality verdicts. They are unrelated to the Sage **evaluation gates** (`--eval-gate*`). See [EVALUATION.md](EVALUATION.md) for the vocabulary and the full gate inventory.
 
 1. `gate_1_keyword` — weighted keyword matching (integer weights 1–3 in `config/themes.py`,
    highest score wins).
@@ -78,10 +80,10 @@ Deterministic: Keywords → TF-IDF → Heuristic
    from the current `THEMES` registry fall through to the LLM.
 4. `gate_4_heuristic` — `find_closest_theme()` relaxed soft match.
 
-Gate counts are exposed via `get_latest_gate_stats()` (keys `gate_1_keyword` …
+Classifier-gate counts are exposed via `get_latest_gate_stats()` (keys `gate_1_keyword` …
 `gate_4_heuristic`, plus `gate_3_cache_hits`) and surfaced in the UI.
 
-Theme keywords are weighted dicts — higher weight = stronger signal for both gate 1 and
+Theme keywords are weighted dicts — higher weight = stronger signal for both classifier gate 1 and
 TF-IDF synthetic documents. Edit `config/themes.py` to retrain the classifier.
 
 ## System Architecture
@@ -506,9 +508,10 @@ drill-down is preserved; the kept entry's attached passage matches the
 query that surfaced it). Cost: +1 hybrid call when the bias is active.
 Kill switch `sage_tier3_enabled` restores byte-identical pre-6.2 assembly.
 Knobs: `get_sage_settings()`. Stats: `tier3_block_count` / `tier3_months`
-in the builder dict, surfaced in the grounding caption. Gate:
-`python -m core.sage_eval --gate` (macro-faithfulness two-arm eval,
-`eval_sets/sage_macro_faithfulness.json`, snapshot `sage_eval_latest`).
+in the builder dict, surfaced in the grounding caption. Evaluation gate:
+`python -m core.sage_eval --eval-gate` (legacy alias `--gate`;
+macro-faithfulness two-arm eval, `eval_sets/sage_macro_faithfulness.json`,
+snapshot `sage_eval_latest`).
 
 ## Hybrid Retrieval (Phase 5 — `core/retrieval.py`)
 
@@ -568,7 +571,7 @@ Sage's Tier-1 article evidence is retrieved by `hybrid_search()`:
   archive) replaces the render-time window scan — a block is tagged FIRST
   APPEARANCE only when its run date is the theme's true archive first-seen
   date. Offline/pre-migration falls back to the legacy scan.
-- **Gate:** `python -m core.retrieval_eval --gate` — dense baseline vs hybrid
+- **Evaluation gate:** `python -m core.retrieval_eval --gate` — dense baseline vs hybrid
   on `eval_sets/retrieval_hit_rate.json` (24 questions), Recall@k +
   p95 latency budget (3s); verdict snapshotted to `app_settings.retrieval_eval_latest`.
 
@@ -582,7 +585,7 @@ Sage's Tier-1 article evidence is retrieved by `hybrid_search()`:
 
 ## Self-Improving Keywords
 
-After each classification run, the system analyses articles that fell through to the LLM/heuristic gate:
+After each classification run, the system analyses articles that fell through to classifier gates 3/4 (LLM/heuristic):
 
 - **Auto-apply:** Terms appearing in 3+ articles for the same theme (and not already a keyword in another theme) are automatically added to the theme's keyword dict via `add_keywords_to_theme()`. Persisted to `config/custom_keywords.json`.
 - **Pending review:** Lower-confidence candidates (2 articles) are stored in the Supabase `keyword_suggestions` table with status `pending` for review in the Theme Keyword Manager.

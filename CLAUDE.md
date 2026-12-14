@@ -59,6 +59,7 @@ These docs are NOT auto-loaded — read the relevant one before working in that 
 | Summariser (`core/summariser.py`, `core/non_llm_summariser.py`, `core/gemini_client.py`, `core/provenance.py`) | docs/ARCHITECTURE.md — "Dual-Engine Summarization Detail" |
 | Pipeline, `core/bg_refresher.py`, memory system, quota/LLMClient, caching | docs/ARCHITECTURE.md |
 | Evaluation (`core/evaluator.py`, `core/eval_controller.py`, `core/auto_remediation.py`, page 7) | docs/QUALITY_EVALUATION.md |
+| **All evaluation approaches, evaluation gates, guardrails, kill switches (implemented + planned), and the classifier-gate vs evaluation-gate vocabulary** | **docs/EVALUATION.md** |
 | Evidence depth (`core/content_extractor.py`, `core/chunker.py`, `backfill_content.py`, `backfill_chunks.py`, `supabase_migration_article_content.sql`, `supabase_migration_article_chunks.sql`) | docs/ARCHITECTURE.md + docs/CONFIGURATION.md + docs/SUPABASE.md |
 | Passage-chunk embeddings (`core/embedding.py` chunk helpers, Cloudflare 512-token cap, quota) | docs/EMBEDDING_PROVIDERS.md |
 | Product roadmap (`core/product_roadmap.py`, `pages/12_Product_Roadmap.py`) — product-facing statuses | docs/ROADMAP_V2.md (keep the page's milestones current) |

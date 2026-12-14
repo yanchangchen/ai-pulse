@@ -110,7 +110,7 @@ progress panel, in-app remediation, and opt-in auto-remediation. Phase 8 adds th
 baseline, status card) and the **🔬 deep-research pipeline activity** section; the
 Sage Faithfulness section gained an answer-mode filter (fast/deep/untagged).
 
-**🔮 Sage Faithfulness section (Phase 2 gate):** independent of the evaluation runs —
+**🔮 Sage Faithfulness section (Phase 2 evaluation baseline):** independent of the evaluation runs —
 renders the chat-time judge's `sage_evaluations` rows (rolling mean over the last 20
 replies, per-reply score line, and a recent unsupported-claims expander), with an
 empty state pointing at the chat tab and the required migration.
@@ -143,11 +143,11 @@ eval sets).
 - Latest run summary comes from `app_settings` via the set's `results_key`
   (retrieval set → `retrieval_eval_latest`, written by `python -m core.retrieval_eval`;
   Sage macro-faithfulness set → `sage_eval_latest`, written by
-  `python -m core.sage_eval --gate`). Snapshots carry `set_id`, `ran_at`, and
+  `python -m core.sage_eval --eval-gate`, legacy alias `--gate`). Snapshots carry `set_id`, `ran_at`, and
   `per_question` scores. Score rendering is kind-agnostic (`result_score` /
   `summary_mean` in `core/eval_sets.py`): recall for retrieval sets, faithfulness
   score + context chars + latency (+ legacy-arm comparison) for the Phase 6.2 set;
-  a ✅/❌ gate-verdict caption appears when the snapshot carries `gate_passed`.
+  a ✅/❌ evaluation-gate verdict caption appears when the snapshot carries `gate_passed`.
   Offline or never-run sets degrade gracefully to questions without scores.
 
 ## `pages/10_Blog.py`

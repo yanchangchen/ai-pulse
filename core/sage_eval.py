@@ -1,4 +1,4 @@
-"""Phase 6.2 gate: macro-faithfulness eval of tier-aware Sage assembly.
+"""Phase 6.2 evaluation gate: macro-faithfulness eval of tier-aware Sage assembly.
 
 Two arms answer the same multi-month questions through the real gateway:
 ``legacy`` (sage_tier3_enabled=False — byte-identical pre-6.2 assembly) and
@@ -26,7 +26,7 @@ show the judge only the oldest prefix and rig the comparison).
 
 Nothing calls this at runtime — run it manually:
 
-    python -m core.sage_eval --gate          # side-by-side gate
+    python -m core.sage_eval --eval-gate     # side-by-side evaluation gate (legacy: --gate)
     python -m core.sage_eval --arm tier3     # single arm
 
 The labelled set lives in ``eval_sets/sage_macro_faithfulness.json``
@@ -340,7 +340,7 @@ def run_phase6_2_gate(path: Optional[Path] = None) -> Dict:
     }
 
 
-# Phase 7 gate: the deep-research pipeline must not regress the fast path's
+# Evaluation gate 7: the deep-research pipeline must not regress the fast path's
 # faithfulness, must keep month coverage, and must stay inside a latency
 # budget (deep mode trades ~2-3x latency for sub-query retrieval + checking).
 DEEP_MEAN_LATENCY_BUDGET_MS = 60_000.0
@@ -429,11 +429,11 @@ def run_phase7_gate(path: Optional[Path] = None) -> Dict:
     }
 
 
-# Phase 8.4: the standing regression gate.  ANY change to Sage context
-# assembly or prompts must pass this before shipping: the current code
-# runs the macro set and must not regress (a) the accumulated LIVE rolling
+# Evaluation gate 8 (Phase 8.4): the standing regression gate.  ANY change to
+# Sage context assembly or prompts must pass this before shipping: the current
+# code runs the macro set and must not regress (a) the accumulated LIVE rolling
 # baseline from sage_evaluations (the chat-time judge's population) nor
-# (b) the previous gate8 snapshot.  Documented rule: docs/SAGE.md.
+# (b) the previous gate8 snapshot.  Documented rule: docs/SAGE.md + docs/EVALUATION.md.
 GATE8_MIN_BASELINE_N = 10
 
 
@@ -515,11 +515,29 @@ if __name__ == "__main__":
     import argparse
     from core.logger import setup_logger
     setup_logger("sage_eval")
-    parser = argparse.ArgumentParser(description="Sage macro-faithfulness eval / Phase 6.2 + 7 + 8 gates")
+    parser = argparse.ArgumentParser(
+        description=(
+            "Sage macro-faithfulness eval - evaluation gates 6.2, 7 and 8. "
+            "Evaluation gates are quality verdicts; classifier gates (the "
+            "4-pass waterfall) are unrelated. See docs/EVALUATION.md."
+        )
+    )
     parser.add_argument("--arm", choices=["legacy", "tier3", "deep"], default="tier3")
-    parser.add_argument("--gate", action="store_true", help="run the Phase 6.2 side-by-side gate")
-    parser.add_argument("--gate7", action="store_true", help="run the Phase 7 fast-vs-deep gate")
-    parser.add_argument("--gate8", action="store_true", help="run the Phase 8 regression gate vs the live baseline")
+    parser.add_argument(
+        "--eval-gate", "--gate",
+        dest="gate", action="store_true",
+        help="run evaluation gate 6.2 (legacy alias: --gate)",
+    )
+    parser.add_argument(
+        "--eval-gate7", "--gate7",
+        dest="gate7", action="store_true",
+        help="run evaluation gate 7, fast vs deep (legacy alias: --gate7)",
+    )
+    parser.add_argument(
+        "--eval-gate8", "--gate8",
+        dest="gate8", action="store_true",
+        help="run evaluation gate 8, standing regression vs the live baseline (legacy alias: --gate8)",
+    )
     args = parser.parse_args()
     if args.gate8:
         run_phase8_gate()

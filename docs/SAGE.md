@@ -285,10 +285,10 @@ Down-ratings **with corrections** become "READER CORRECTION" negative
 exemplars — the loop learns from people as well as the judge. Recent
 ratings surface on the Feedback page.
 
-### 5.4 Regression gate (`python -m core.sage_eval --gate8`)
+### 5.4 Evaluation gate 8 (`python -m core.sage_eval --eval-gate8`)
 
 **The shipping rule: any change to Sage context assembly or prompts must
-pass gate8 before shipping.** It runs the macro question set with the
+pass evaluation gate 8 before shipping.** It runs the macro question set with the
 current code and requires no regression (eps 0.02) against BOTH:
 
 1. the **live rolling baseline** — the mean of the last 20 judgments in
@@ -297,14 +297,16 @@ current code and requires no regression (eps 0.02) against BOTH:
 2. the previous gate8 snapshot.
 
 Verdict snapshots to `sage_eval_latest` (arm `gate8`). Eval rows never enter
-the rolling baseline.
+the rolling baseline. The legacy flag `--gate8` remains an alias. For the
+vocabulary (evaluation gate vs classifier gate) and the full inventory, see
+[EVALUATION.md](EVALUATION.md).
 
 **Signal-quality fix (Phase 8):** the live judge's context truncation
 (`EVAL_SAGE_CONTEXT_CHARS`) was raised 8000 → 60000. Contexts are ~35k chars
 chronological-ascending with evidence last; the 8k prefix showed the judge
 only the oldest narrative and systematically scored recent citations as
 unsupported (live baseline ~0.31 vs controlled-gate 0.9+). The guard and
-gate8 are only meaningful with a trustworthy judge.
+gate 8 are only meaningful with a trustworthy judge.
 
 ---
 
@@ -405,6 +407,11 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 
 ## 8. Evaluation & gates
 
+> **Terminology.** Every gate in this section is an **evaluation gate** — a
+> pass/fail quality verdict. The four passes in `core/classifier.py` are
+> **classifier gates** (routing stages). Full vocabulary, inventory, and
+> guardrails: [EVALUATION.md](EVALUATION.md).
+
 - **Chat-time judge**: every grounded reply (both modes) is judged
   fire-and-forget → `sage_evaluations` (score + named unsupported claims),
   charted on Quality Evaluation. Judge failures are excluded, never zeros.
@@ -413,17 +420,19 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   Arms: `legacy` (pre-6.2), `tier3` (fast, live defaults), `deep` (Phase 7
   pipeline). Each answer is judged against its own arm's context (judge
   truncation raised symmetrically to 60k).
-  - `python -m core.sage_eval --gate` — Phase 6.2 gate (faithfulness
-    no-regression + chars/covered-month −30% + coverage ≥0.75 + ≥6 scored
-    per arm).
-  - `python -m core.sage_eval --gate7` — Phase 7 gate (deep faithfulness
-    ≥ fast − 0.02, coverage ≥0.75, deep mean latency ≤60s, ≥6 scored/arm).
-  - `python -m core.sage_eval --gate8` — **standing regression gate**: run
-    before shipping ANY assembly/prompt change (see §5.4).
+  - `python -m core.sage_eval --eval-gate` — evaluation gate 6.2 (legacy
+    alias `--gate`; faithfulness no-regression + chars/covered-month −30% +
+    coverage ≥0.75 + ≥6 scored per arm).
+  - `python -m core.sage_eval --eval-gate7` — evaluation gate 7 (legacy
+    alias `--gate7`; deep faithfulness ≥ fast − 0.02, coverage ≥0.75, deep
+    mean latency ≤60s, ≥6 scored/arm).
+  - `python -m core.sage_eval --eval-gate8` — **evaluation gate 8, the
+    standing regression gate**: run before shipping ANY assembly/prompt
+    change (see §5.4; legacy alias `--gate8`).
   - Verdicts snapshot to `app_settings.sage_eval_latest`, rendered on the
     Eval Sets page. Eval rows never enter the rolling `sage_evaluations`
     baseline.
-- **Citation-support gate (Phase 10.3, PASSED 2026-12-11)**:
+- **Citation-support evaluation gate (Phase 10.3, PASSED 2026-12-11)**:
   `python eval_citation_support.py` — 18 questions (8 macro + 10
   entity/number), extracts each reply's atomic factual claims with their
   citations as written, resolves every citation to the exact evidence the
@@ -431,7 +440,7 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   rollup milestone lines / compound `[A; B]` cites), judges support via the
   EVALUATE route (the judge sees the question AND the reply), and verifies
   cited-chunk offset integrity. Writes a 50-claim stratified human-check
-  audit sheet to `eval_sets/citation_support_10_3_audit.md`; the gate is
+  audit sheet to `eval_sets/citation_support_10_3_audit.md`; the evaluation gate is
   ≥0.9 supported AFTER the human check (judge verdicts are pre-verdicts).
   Uncited factual claims and non-resolving citations count as unsupported
   in the pre-verdict. **Human-check standards (2026-12-11):** (1) supported
@@ -453,7 +462,7 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   averages). Metrics: Recall@10 / nDCG@10 / MRR at both levels. Arms:
   `hybrid` (runtime; passage recall is STRICT — the attached best passage
   must be gold) and `passage-scan` (the global `match_article_chunks`
-  instrument). Gate (`--gate`): regression guard vs the recorded baseline
+  instrument). Evaluation gate (`--gate`): regression guard vs the recorded baseline
   (eps 0.02); the initial 0.85/0.65 targets are aspirational after the
   2026-12-11 recalibration (baseline: scan passage Recall 0.657 / nDCG
   0.547; structural ceilings documented in ROADMAP_V2). Snapshot:
@@ -475,7 +484,7 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
 | Chat UI / toggle / captions | `pages/11_Sage.py` | compile + manual smoke |
 | Archive browser / rollups UI | `pages/5_History.py` | compile + manual smoke |
 | Conversation persistence | `core/sage_conversations.py` | `tests/test_sage_conversations.py` |
-| Eval arms / gates | `core/sage_eval.py` | `tests/test_sage_eval.py` |
+| Eval arms / evaluation gates | `core/sage_eval.py` | `tests/test_sage_eval.py` |
 | Improvement loop (exemplars / guard / ratings) | `core/sage_exemplars.py`, `core/sage_guard.py`, `sage_reply_feedback` methods | `tests/test_sage_exemplars.py`, `tests/test_sage_guard.py` |
 
 Rules of the road: no deterministic fallback for any Sage task; links only
@@ -483,5 +492,5 @@ verbatim from stored data; per-stage degradation never fatal (except the
 Analyst, which surfaces a notice); keep the `response`/`provenance` return
 contract; new session keys stay `sage_*`; new pages must be registered in
 `_NAV_GROUPS` (a test enforces coverage). **After any assembly/prompt change,
-run `python -m core.sage_eval --gate8` before shipping** — the standing
-regression gate against the live baseline (§5.4).
+run `python -m core.sage_eval --eval-gate8` before shipping** — the standing
+regression gate against the live baseline (§5.4). Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).

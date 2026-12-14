@@ -61,7 +61,7 @@ Every reply — either mode — is graded by a chat-time faithfulness judge. **T
 
 **Conversations are first-class (Phase 9):** long threads stay bounded — recent turns verbatim, older turns condensed into a digest, with prior replies treated as memory rather than evidence. Short follow-ups ("what about Gemini?", "and in October?") are rewritten into standalone retrieval questions, so the archive search understands what you meant. Threads auto-save from the first turn and restore their exact research scope (window, theme, source); every reply shows the scope it was answered under, its clickable article evidence, an on-demand popover for the run briefs and monthly rollups it cited, and 👍/👎 feedback. Deep mode streams live stage progress; failed turns offer one-click retry; suggested drill-downs, starter questions, rename, search, and an enriched Markdown export round out the chat.
 
-**The focused developer reference for all Sage & Memory Wiki work is [docs/SAGE.md](docs/SAGE.md)** (architecture, pipeline stages, improvement loop, conversation memory, knobs, eval gates, extension guide); start there before changing anything Sage-related.
+**The focused developer reference for all Sage & Memory Wiki work is [docs/SAGE.md](docs/SAGE.md)** (architecture, pipeline stages, improvement loop, conversation memory, knobs, evaluation gates, extension guide); start there before changing anything Sage-related. For the cross-cutting map of every evaluation approach, evaluation gate, and guardrail, see [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ## 📦 Setup
 
@@ -213,6 +213,7 @@ not pytest tests.
 | [CLAUDE.md](CLAUDE.md) | Always-loaded agent rules: testing directive, configuration gotchas, documentation routing table |
 | [Architecture](docs/ARCHITECTURE.md) | Classification modes, 4-pass waterfall, system diagrams, gateway internals, routing policies, summarizer pipeline, quota, memory, caching |
 | [Quality Evaluation](docs/QUALITY_EVALUATION.md) | Judge metrics table (7 run metrics + chat-time Sage faithfulness), page-7 execution model (checkpointing, judge model selector), in-app + auto remediation |
+| [Evaluation, Guardrails & Gates](docs/EVALUATION.md) | **The single reference for measurement**: classifier-gate vs evaluation-gate vocabulary, every evaluation approach, gate inventory with pass rules and snapshots, runtime guardrails and kill switches, and the planned Phase 11–15 instruments |
 | [Sage](docs/SAGE.md) | **The focused Sage & Memory Wiki reference**: page map, fast path, deep-research pipeline stages + degradation, tracing, conversations, knobs, eval gates, extension guide |
 | [Pages](docs/PAGES.md) | Per-page reference for all 12 pages and app.py |
 | [Configuration](docs/CONFIGURATION.md) | Secrets/env resolution, settings constants, custom_settings/custom_keywords, gateway tunables, content-extraction and passage-chunk knobs |

@@ -1,5 +1,7 @@
 # Quality Evaluation
 
+> **Scope & naming.** This page documents the **run-quality evaluator** (the 7 run metrics plus the chat-time Sage faithfulness judge), the page-7 execution model, and in-app/automatic remediation. For the full map of every evaluation approach, evaluation gate, and guardrail — implemented and planned — see [EVALUATION.md](EVALUATION.md). "Gate" in the Classification Mode tab below means a **classifier gate** (a routing pass in the 4-pass waterfall), not an evaluation gate.
+
 The evaluation suite (`core/evaluator.py`) runs **7 automated checks** to ensure news summaries and theme classifications remain accurate, faithful, and non-repetitive over time.
 
 ## Execution Architecture
@@ -32,14 +34,14 @@ points as gaps instead of the persisted 1.0 placeholder.
 |---|---|---|---|---|
 | **Categoriser Accuracy** | LLM-as-Judge | Are articles being sorted into the right themes? | Re-classifies a stratified sample via LLM, compares against active assignments. | ≥ 80% |
 | **Faithfulness Score** | LLM-as-Judge | Are summaries truthful without hallucination? | Extracts claims from bullet points, fact-checks against source articles. | ≥ 80% |
-| **Sage Faithfulness** | LLM-as-Judge (chat-time) | Are Sage chat answers grounded in the context they received? | Each successful reply is judged against the exact wiki/article context it was given; one `sage_evaluations` row per reply (Phase 2 gate baseline). | ≥ 80% |
+| **Sage Faithfulness** | LLM-as-Judge (chat-time) | Are Sage chat answers grounded in the context they received? | Each successful reply is judged against the exact wiki/article context it was given; one `sage_evaluations` row per reply (Phase 2 evaluation baseline). | ≥ 80% |
 | **Uniqueness Score** | Hybrid Heuristic + LLM | Are summaries distinct across themes/runs? | Jaccard/cosine text overlap filtering; LLM pairwise judge for ambiguous bands. | ≥ 80% |
 | **Grounding Score** | Deterministic | Do "Further Reading" links point to real articles? | Cross-references cited titles/links against the input source set. Reports *Skipped* (not a vacuous 100%) when a run has no persisted citations — requires `supabase_migration_further_reading.sql`. | 100% |
 | **Structural Compliance** | Deterministic | Is the summary properly formatted? | Validates 5 mandatory sections and sentence count bounds (3–7) on prose. Sections absent from a legacy schema are skipped, not failed. | 100% |
 | **Coverage Score** | Deterministic | Did the summary capture key information from all articles? | Source article title/entity token recall across the generated summary's **narrative sections only** (`_NARRATIVE_SECTION_KEYS` — metadata such as the 4.1 `skipped_articles` title payload must never count as prose, or the backlog list inflates recall). | ≥ 70% |
 | **Temporal Coherence** | Deterministic | Is the summary updating week-over-week? | Compares active summary against past runs to flag stale text repetition. | ≥ 75% |
 
-## Sage Faithfulness (chat-time judge, Phase 2 gate)
+## Sage Faithfulness (chat-time judge, Phase 2 evaluation baseline)
 
 Unlike the judges above, the Sage faithfulness judge is **not part of the evaluation run** — it
 fires per reply. `record_sage_faithfulness()` (`core/evaluator.py`) is called from the Sage page
@@ -59,7 +61,7 @@ Requires `supabase_migration_sage_evaluations.sql`.
 "untagged"), passed by the Sage page per reply. Deep-mode replies are judged against the
 pipeline's *rebuilt* context, not the fast-path one. The page offers a mode filter plus
 per-mode rolling means, so the pre-checked deep population can be compared against the fast
-one (Phase 8's regression gate will use this split). The insert retries without the column
+one (evaluation gate 8 will use this split). The insert retries without the column
 pre-migration (`supabase_migration_sage_evaluations_mode.sql`).
 
 **Sage grounding guard (Phase 8.2):** a 🛡️ toggle next to the auto-remediation
@@ -76,7 +78,7 @@ Disabled by default. **Judge signal fix:** `EVAL_SAGE_CONTEXT_CHARS` raised
 (`get_recent_llm_calls`, the three `sage_*` agent task types) and shows deep-reply count,
 revision rate (Analyst ran twice per correlation id), mean pipeline latency, and stage
 failure rate. Per-reply flag details stay in the Sage page's Pipeline-detail expander and
-Langfuse. Controlled before/after gates (6.2/7) render on the Eval Sets page, not here.
+Langfuse. Controlled before/after evaluation gates (6.2/7) render on the Eval Sets page, not here.
 
 ## In-App Remediation
 

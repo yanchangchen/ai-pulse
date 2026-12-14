@@ -29,7 +29,7 @@ Run in the SQL Editor, roughly in order:
 7. `supabase_migration_app_settings.sql` — `app_settings` KV store for evaluation-driven config
 8. `supabase_migration_llm_calls.sql` — `llm_calls` append-only observability log
 9. `supabase_migration_fts_articles.sql` — `articles.search_vector` (generated tsvector + GIN) and the `match_articles` FTS RPC (Phase 2.3)
-10. `supabase_migration_sage_evaluations.sql` — `sage_evaluations`, the chat-time Sage faithfulness judge's score store (Phase 2 gate)
+10. `supabase_migration_sage_evaluations.sql` — `sage_evaluations`, the chat-time Sage faithfulness judge's score store (Phase 2 evaluation baseline)
 11. `supabase_migration_article_embeddings.sql` — `article_embeddings` (pgvector) + `get_unembedded_articles` / `match_article_embeddings` RPCs (Phase 3). Enables `CREATE EXTENSION vector`.
 12. `supabase_migration_times_seen.sql` — `articles.times_seen` + partial index + `record_article_seen(theme, waiting[], included[])` UPDATE-only RPC (Phase 4.3 fair drain). UPDATE-only on purpose: PostgREST upserts cannot express per-row increments, and a partial-column upsert would insert title-less article rows. Pre-migration databases degrade to the local JSON counter (`data/times_seen.json`).
 13. `supabase_migration_hybrid_retrieval.sql` — `match_article_embeddings` v2 (article metadata join + date/theme bounds applied after a 4x over-fetched ANN scan) and `theme_first_seen` (Phase 5.4, backfilled from the archive).
@@ -66,7 +66,7 @@ selection stays client-side in `core/sage_agent.py`.
 
 ## `sage_evaluations`
 
-One row per successfully judged Sage reply (Phase 2 gate): `core.evaluator.record_sage_faithfulness()`
+One row per successfully judged Sage reply (Phase 2 evaluation baseline): `core.evaluator.record_sage_faithfulness()`
 runs the judge fire-and-forget on a daemon thread right after each grounded reply in the chat tab
 (the context and the answer coexist only then), and `SupabaseManager.insert_sage_evaluation()`
 persists the score, unsupported claims, and the judge/answer models. The Quality Evaluation page
@@ -84,7 +84,7 @@ previous run stopped (the table is the checkpoint, not a cursor file). `chunk_te
 records the exact `"title summary"` string that was embedded; `embedding_model` records
 which model produced it. `embedding vector(768)` + HNSW (`vector_cosine_ops`) + a
 `run_date` btree index (denormalized from `trend_runs`). `match_article_embeddings` (v2, Phase 5) is the
-dense leg of the hybrid retriever (`core/retrieval.py`) and the Phase 3 gate:
+dense leg of the hybrid retriever (`core/retrieval.py`) and the Phase 3 retrieval gate:
 it joins article metadata (title/summary/theme/source/link/published_at/run_date)
 and applies optional date/theme bounds after a 4x over-fetched ANN scan
 (HNSW+filter under-fill gotcha). RLS mirrors
@@ -165,10 +165,10 @@ accessors; the table comes from `supabase_migration_app_settings.sql` (already a
 the live project; sync degrades to local-only when missing). Used for the
 `custom_settings` overlay and auto-remediation state persistence — see
 [docs/CONFIGURATION.md](CONFIGURATION.md#summariser-tuner-settings--configcustom_settingsjson).
-Eval snapshots also live here: `retrieval_eval_latest` (Phase 5 gate),
-`sage_eval_latest` (gate8), `citation_support_latest` (10.3 citation gate,
+Eval snapshots also live here: `retrieval_eval_latest` (Phase 5 retrieval gate),
+`sage_eval_latest` (evaluation gate 8, arm `gate8`), `citation_support_latest` (10.3 citation-support evaluation gate,
 human-checked verdict included), and `retrieval_eval_10_4_latest` (10.4
-passage eval — both arms, per-stratum breakdown, gate verdict; top-level
+passage eval — both arms, per-stratum breakdown, evaluation-gate verdict; top-level
 hybrid-arm fields render on the Eval Sets page).
 
 ## Test isolation

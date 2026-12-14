@@ -247,7 +247,7 @@ All four steps pass, plus one end-to-end smoke: ask five multi-month questions, 
 | **11.1** | Paired A/B harness: `core/eval_ab.py` runs config A and config B on the same question set, 3 seeds each, paired per question; reports mean difference, bootstrap 95% CI, win rate, and a per-question table; snapshots to `app_settings` | Gates that separate signal from noise; no more 0.887–1.000 ambiguity | A/A run shows no significant difference (false-positive rate <10%); an injected 5% degradation is detected in ≥80% of 20 trials |
 | **11.2** | Human calibration set: 50–100 answers scored by the reader on a 5-point rubric (support, specificity, citation validity, usefulness); git-tracked in `eval_sets/human_calibration.json`; judge model + prompt version pinned; Cohen's κ / Spearman against the judge | Evidence the judge is a valid proxy; detects judge drift when the model or prompt changes | κ ≥0.6 (substantial) or Spearman ≥0.7; if below, revise the rubric/prompt before trusting any gate |
 | **11.3** | Citation and answerability metrics: citation precision (does the cited passage support the claim?), citation recall (do claims that need support have citations?), link validity, refusal correctness on the unanswerable subset | Measures truth-support, not just context-faithfulness; catches confident answers to unanswerable questions | Citation precision ≥0.9; refusal accuracy ≥0.8 |
-| **11.4** | Gate integration: `--gate9` (paired) replaces absolute gate8 for answer/assembly changes; page 7 shows CI bands, per-question deltas, and calibration status; shipping rule documented in `docs/SAGE.md` | One shipping rule that a future contributor can read and apply | Every Phase 12–14 change uses the paired gate; rule documented; old gate8 retained for historical comparison only |
+| **11.4** | Gate integration: evaluation gate 9 (`--eval-gate9`; legacy `--gate9`) replaces absolute evaluation gate 8 for answer/assembly changes; page 7 shows CI bands, per-question deltas, and calibration status; shipping rule documented in `docs/SAGE.md` | One shipping rule that a future contributor can read and apply | Every Phase 12–14 change uses the paired gate; rule documented; old evaluation gate 8 retained for historical comparison only |
 
 ### Phase exit gate
 
@@ -403,7 +403,7 @@ These apply to every phase:
 - **Kill switches.** New retrieval, prompts, clustering, tools, and delivery each have a settings flag that restores the previous path.
 - **Provenance.** New artifacts (chunks, stories, entities, tool calls) carry model/version/source metadata and are mirrored into `llm_calls` where applicable.
 - **Cost.** Every phase includes a token/storage estimate; no phase ships if it exceeds the free-tier guardrails without an explicit decision.
-- **Docs.** Update this file's status, `docs/ROADMAP_HISTORY.md`, and the relevant focused doc in the same change.
+- **Docs.** Update this file's status, `docs/ROADMAP_HISTORY.md`, `docs/EVALUATION.md` when an evaluation, gate, guardrail, or kill switch changes, and the relevant focused doc in the same change.
 - **Tests.** Targeted tests per change; full suite only as the final pre-merge check (per `AGENTS.md`).
 - **Data hygiene.** Migration files are idempotent; backfills are resumable; no destructive migration without a verified backup.
 
@@ -465,8 +465,8 @@ A phase is done when:
 ## 15. Immediate next actions (Phase 11)
 
 1. **Phase 10 done (2026-12-11):** evidence depth complete — full-text archive, passage library, passage citations, and the 88-question passage eval. Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
-2. **#1 retrieval fix — re-enable the sparse leg (Phase 11):** `match_articles` uses `websearch_to_tsquery('english', query)`, which ANDs every content word, so natural-language questions match zero articles and the runtime "hybrid" is effectively dense-only (10.4 headline finding). Rework the FTS query construction (e.g. OR/`websearch` operators, stopword/question-word stripping, or a keyword-extraction step) and re-gate (Phase 5 + gate8 + 10.4 baseline). This should lift hybrid article/passage recall materially.
-3. **Measurement validity (Phase 11):** paired A/B comparisons with repeated runs and confidence intervals; human-calibrated judging; count unanswerable questions; the 10.4 regression guards (baseline ± 0.02) are the interim defence. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65.
+2. **#1 retrieval fix — re-enable the sparse leg (Phase 11):** `match_articles` uses `websearch_to_tsquery('english', query)`, which ANDs every content word, so natural-language questions match zero articles and the runtime "hybrid" is effectively dense-only (10.4 headline finding). Rework the FTS query construction (e.g. OR/`websearch` operators, stopword/question-word stripping, or a keyword-extraction step) and re-gate (Phase 5 retrieval gate + evaluation gate 8 + 10.4 baseline). This should lift hybrid article/passage recall materially.
+3. **Measurement validity (Phase 11):** paired A/B comparisons with repeated runs and confidence intervals; human-calibrated judging; count unanswerable questions; the 10.4 regression guards (baseline ± 0.02) are the interim defence. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
 4. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
 5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 

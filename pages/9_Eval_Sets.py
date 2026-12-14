@@ -131,7 +131,7 @@ def main() -> None:
         )
     if "gate_passed" in results:
         icon = "✅" if results["gate_passed"] else "❌"
-        st.caption(f"{icon} Gate verdict: {'PASSED' if results['gate_passed'] else 'NOT PASSED'}")
+        st.caption(f"{icon} Evaluation gate verdict: {'PASSED' if results['gate_passed'] else 'NOT PASSED'}")
     if eval_set.get("runner"):
         st.caption(f"▶️ Run this eval: `{eval_set['runner']}`")
 
