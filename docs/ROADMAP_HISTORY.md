@@ -20,7 +20,7 @@ them without re-deriving. Pending work lives in [Future.md](../Future.md) (Sage 
 Future.md.)*
 
 - [x] **0.1** Route Sage through `core/ai_gateway` (new `sage_chat` task policy): gains fallback chain, health tracking, provenance chips for free. *(Done 2026-10: `SAGE_CHAT` TaskType, Ollama-primary policy with Gemini fallbacks, `chat_with_sage` rewritten to gateway contract returning `{"response", "provenance"}`, provenance caption in the UI.)*
-- [x] **0.2** Extend `Provenance` to carry token usage; add `llm_calls` table + gateway hook so every call (Sage, summariser, classifier, evaluator) is persisted with tokens/latency/cost_class. *(Done 2026-10: `Provenance.tokens_in/out` populated from provider usage; `core/ai_gateway/call_log.py` fire-and-forget writer; `insert_llm_call` on the Supabase manager; `supabase_migration_llm_calls.sql` — note `correlation_id` is VARCHAR(40), not UUID, matching the 8-char request ids.)*
+- [x] **0.2** Extend `Provenance` to carry token usage; add `llm_calls` table + gateway hook so every call (Sage, summariser, classifier, evaluator) is persisted with tokens/latency/cost_class. *(Done 2026-10: `Provenance.tokens_in/out` populated from provider usage; `core/ai_gateway/call_log.py` fire-and-forget writer; `insert_llm_call` on the Supabase manager; `supabase/migrations/11_llm_calls.sql` — note `correlation_id` is VARCHAR(40), not UUID, matching the 8-char request ids.)*
 - [x] **0.3** Langfuse Cloud Hobby account + OTel span export from the gateway (env-gated no-op when keys absent). Link `trace_id` into `llm_calls`. *(Done 2026-10: `core/ai_gateway/tracing.py` — one span per gateway execution, OTLP HTTP export to `{LANGFUSE_HOST}/api/public/otel/v1/traces` with Basic-auth keys, `gen_ai.*`/`langfuse.observation.*` attributes so LLM calls render as generations, input/output capped at ~2000 chars. `Provenance.trace_id` (32-char hex) flows into the `llm_calls` row. Keys resolve via the `config.settings` chain (`LANGFUSE_PUBLIC_KEY`/`SECRET_KEY`/`HOST`); conftest autouse fixture pins tracing off in tests. Deps: `opentelemetry-sdk`, `opentelemetry-exporter-otlp-proto-http`.)*
 - **Gate**: a Sage chat produces a visible trace in Langfuse and a row in `llm_calls`. *(Verified 2026-10 with a real US-region Langfuse Hobby project: one live `sage_chat` gateway call exported a span with no OTLP errors and the newest `llm_calls` row carried the matching 32-hex `trace_id`. Project is US-region — `LANGFUSE_HOST = https://us.cloud.langfuse.com` in secrets.toml.)*
 
@@ -30,8 +30,8 @@ Future.md.)*
 
 - [x] **2.1** Add `articles` retrieval to Sage context assembly (SQL: recent + keyword match within budget), alongside theme summaries. *(Done 2026-10: `SupabaseManager.get_articles_for_context()` fetches a bounded newest-first candidate window (theme/source/date filters, no SQL keyword matching — that's Phase 2.3 FTS); `core/sage_agent.py` scores candidates against the question client-side (`score_article_relevance`, title ×2) and renders the top `ARTICLE_TOP_K`=15 as an `=== ARTICLE EVIDENCE ===` section within a 30% slice of the char budget, unused budget flowing back to summaries. Local fallback flattens `themed_articles` from history.json. No keyword matches → newest-first, so Sage always has some Tier-1 grounding. Links carried but not rendered (Phase 2.2). Sequencing decision: the faithfulness judge below is a separate follow-up task — no pre-2.1 baseline will be recorded; judge scores start from post-2.1.)*
 - [x] **2.2** Citations: Sage prompt gains article links from `articles.link`; UI renders them (accordion/evidence popover — Pillar D). *(Done 2026-10: `_render_article_section` appends a `Link:` line to each brief and returns the rendered-article list (title/source/date/link/snippet) as `build_wiki_context()["articles"]`; system prompt instructs Sage to attach context links as Markdown hyperlinks and never invent URLs. Links sanitised to http(s) only (`_safe_link`) since scraped URLs are untrusted. `pages/5_History.py` renders a `📰 Article Evidence (N)` accordion under each assistant message — the list is persisted as an `articles` key on the message dict, so popovers survive conversation reload (JSONB-friendly extra key; Supabase + local JSON paths both pass it through).*
-- [x] **2.3** Add `tsvector` column + GIN index on `articles`; switch keyword matching to proper FTS queries. *(Done 2026-10: `supabase_migration_fts_articles.sql` adds a `search_vector` GENERATED ALWAYS tsvector (title weight A, summary weight B — title×2 semantics in SQL) with a GIN index and an invoker-rights `match_articles(query, filters, result_limit)` RPC ranked by `ts_rank` (PostgREST's built-in fts filter can't ORDER BY `ts_rank`, so a function is the standard pattern; no backfill needed — STORED generation populates existing rows). `get_articles_for_context(query=...)` routes to the RPC when a question is supplied, degrading to the existing newest-first window on RPC failure or empty match — pre-migration databases keep working. `build_wiki_context` passes the raw question (websearch_to_tsquery does its own parsing); `_select_articles` client-side scoring stays the final provider-agnostic ranking step, and the local history.json fallback (no Postgres → no FTS) is unchanged. Riding along: `SAGE_SYSTEM_PROMPT` reworked to answer-first format — Direct Answer → Evidence (chronological for trend questions) → Assessment — with new grounding rules for partial-evidence scope, conflicting-evidence surfacing, and concrete numbers over vague characterisations; all 2.1/2.2 groundedness invariants kept. Sparse half of Pillar A.)*
-- **Gate**: faithfulness judge for Sage answers added to eval infra — baseline scores recorded. *(Done 2026-10: `record_sage_faithfulness()` in `core/evaluator.py` judges each successful Sage reply chat-time, fire-and-forget on a daemon thread (the `llm_calls` pattern — the context string and the answer coexist only at the moment of reply, so judging later would rebuild a drifted context). One `TaskType.EVALUATE` call via `GatewayJudgeLLM` scores the answer against the exact wiki/article context it was given; only successful judgments insert a `sage_evaluations` row (`supabase_migration_sage_evaluations.sql` — per-reply shape, not `quality_evaluations`, which is run-scoped with NOT NULL summary columns), so judge outages skip rows rather than masquerade as hallucination. Page 7 renders the rolling mean, per-reply history, and recent unsupported claims. Baseline caveat, per the recorded sequencing decision: no pre-2.1 baseline exists — scores start from post-2.3, and Phase 3 changes are measured against that batch. **Phase 2 closed.**)*
+- [x] **2.3** Add `tsvector` column + GIN index on `articles`; switch keyword matching to proper FTS queries. *(Done 2026-10: `supabase/migrations/12_fts_articles.sql` adds a `search_vector` GENERATED ALWAYS tsvector (title weight A, summary weight B — title×2 semantics in SQL) with a GIN index and an invoker-rights `match_articles(query, filters, result_limit)` RPC ranked by `ts_rank` (PostgREST's built-in fts filter can't ORDER BY `ts_rank`, so a function is the standard pattern; no backfill needed — STORED generation populates existing rows). `get_articles_for_context(query=...)` routes to the RPC when a question is supplied, degrading to the existing newest-first window on RPC failure or empty match — pre-migration databases keep working. `build_wiki_context` passes the raw question (websearch_to_tsquery does its own parsing); `_select_articles` client-side scoring stays the final provider-agnostic ranking step, and the local history.json fallback (no Postgres → no FTS) is unchanged. Riding along: `SAGE_SYSTEM_PROMPT` reworked to answer-first format — Direct Answer → Evidence (chronological for trend questions) → Assessment — with new grounding rules for partial-evidence scope, conflicting-evidence surfacing, and concrete numbers over vague characterisations; all 2.1/2.2 groundedness invariants kept. Sparse half of Pillar A.)*
+- **Gate**: faithfulness judge for Sage answers added to eval infra — baseline scores recorded. *(Done 2026-10: `record_sage_faithfulness()` in `core/evaluator.py` judges each successful Sage reply chat-time, fire-and-forget on a daemon thread (the `llm_calls` pattern — the context string and the answer coexist only at the moment of reply, so judging later would rebuild a drifted context). One `TaskType.EVALUATE` call via `GatewayJudgeLLM` scores the answer against the exact wiki/article context it was given; only successful judgments insert a `sage_evaluations` row (`supabase/migrations/13_sage_evaluations.sql` — per-reply shape, not `quality_evaluations`, which is run-scoped with NOT NULL summary columns), so judge outages skip rows rather than masquerade as hallucination. Page 7 renders the rolling mean, per-reply history, and recent unsupported claims. Baseline caveat, per the recorded sequencing decision: no pre-2.1 baseline exists — scores start from post-2.3, and Phase 3 changes are measured against that batch. **Phase 2 closed.**)*
 
 ---
 
@@ -113,7 +113,7 @@ constrained. Tracking queries for ad-hoc re-checks: [EMBEDDING_PROVIDERS.md §8]
 see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 
 - [x] **4.3 Fair drain / backlog carryover (2026-11-27).** Three pieces:
-  - **Counter:** `articles.times_seen` (`supabase_migration_times_seen.sql`) counts
+  - **Counter:** `articles.times_seen` (`supabase/migrations/15_times_seen.sql`) counts
     runs classified-but-not-summarised; reset to 0 on inclusion. Maintained by the
     `record_article_seen(theme, waiting[], included[])` **UPDATE-only** RPC —
     PostgREST upserts cannot express per-row increments, and a partial-column
@@ -235,7 +235,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 - [x] **5.1 Dense leg in Sage.** `core/retrieval.py::hybrid_search()` replaces
   the keyword-overlap scorer in `_fetch_article_candidates` (real-client
   guard; stub/mock clients keep the legacy path). `match_article_embeddings`
-  v2 (`supabase_migration_hybrid_retrieval.sql`) joins article metadata
+  v2 (`supabase/migrations/16_hybrid_retrieval.sql`) joins article metadata
   (title/summary/theme/source/link/published_at/run_date) so dense hits are
   renderable evidence, not just chunk text. Hybrid results carry `_rrf_score`
   and `_select_articles` preserves their order instead of re-scoring.
@@ -288,7 +288,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
 ## Phase 6 — Hierarchical memory & monthly rollups (CLOSED 2026-11-28)
 
 - [x] **6.1 monthly_syntheses + monthly rollup job (2026-11-28).**
-  - **Schema:** `supabase_migration_monthly_syntheses.sql` —
+  - **Schema:** `supabase/migrations/17_monthly_syntheses.sql` —
     `UNIQUE(year_month, theme_name)` (fixes the Future.md §4 draft's
     single-column UNIQUE bug, which would have allowed only one row per
     month), `macro_summary`, `key_milestones` JSONB, `source_run_count`,
@@ -501,7 +501,7 @@ see the BLOG.md entry for that week. 4.3–4.6 below landed 2026-11-27.)*
     `record_sage_faithfulness`. Page-7 🛡️ toggle + status card; off by
     default (house pattern).
   - **8.3 Human feedback**: `sage_reply_feedback` table
-    (`supabase_migration_sage_reply_feedback.sql`, public read/insert/
+    (`supabase/migrations/19_sage_reply_feedback.sql`, public read/insert/
     update RLS), 👍/👎 + correction box on every reply (ratings ride the
     message dict through conversation persistence), Supabase-primary with
     local JSON fallback. Down+correction → "READER CORRECTION" negative
@@ -580,8 +580,8 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
   - **Discovery:** the native `sage_conversations` table was never created
     in the cloud project — threads have been living in the `sync_metadata`
     fallback (`sage_conversations_store`) all along. Both migration files
-    were shipped (`supabase_migration_sage_conversations.sql` original +
-    `supabase_migration_sage_conversation_scope.sql` additive nullable
+    were shipped (`supabase/migrations/20_sage_conversations.sql` original +
+    `supabase/migrations/21_sage_conversation_scope.sql` additive nullable
     `date_from`/`date_to`/`source_filter`) and **applied 2026-12-02**; the
     2 existing threads were backfilled into the native table
     (`scratch/backfill_sage_conversations.py`, idempotent, via the app's
@@ -693,7 +693,7 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
   (trafilatura primary → readability fallback; cached robots.txt checks,
   per-host throttle, capped download; statuses `pending / full /
   summary_only / failed / skipped` with `content_attempts` cap);
-  `supabase_migration_article_content.sql` (`articles.content_*` columns,
+  `supabase/migrations/22_article_content.sql` (`articles.content_*` columns,
   `get_articles_for_content_backfill` RPC, `v_content_status_counts`);
   `backfill_content.py` (resumable CLI — the database is the cursor);
   `eval_content_extraction.py` (spike, writes nothing); best-effort
@@ -724,7 +724,7 @@ remaining sub-steps (9.3 scope fidelity, 9.4 retry, 9.5 thread reliability,
   overlap carried at sentence boundaries, ≤20 chunks/article, context-prefix
   v1 = title · source · date · theme · nearest detected heading; exact
   `start_char`/`end_char` so 10.3 can highlight the supporting span);
-  `supabase_migration_article_chunks.sql` (`article_chunks` with
+  `supabase/migrations/23_article_chunks.sql` (`article_chunks` with
   `embedding halfvec(768)`, `UNIQUE(article_id, chunk_index)`, resumable
   `get_articles_for_chunk_backfill` — with server-side `p_skip_sources`
   tiering — and `get_unembedded_chunks` RPCs, `v_chunk_backlog`);
@@ -793,7 +793,7 @@ directly, never attribute wording the passage doesn't contain. The 📄
 evidence popover quotes the exact span (pages/11_Sage.py). Kill switch:
 `passage_retrieval_enabled` (default True). The global
 `match_article_chunks` scan RPC is retained **for the 10.4 eval only**,
-not runtime. Migration: `supabase_migration_passage_retrieval.sql`
+not runtime. Migration: `supabase/migrations/24_passage_retrieval.sql`
 (applied in the SQL editor 2026-12-10; 255ms, one row per article).
 
 **The gate-caught redesign.** The first landing (2026-12-06) REPLACED
@@ -872,7 +872,7 @@ relevance metric; milestone-biased query drift on entity questions.
 
 **Files:** core/retrieval.py, core/sage_agent.py, core/supabase_client.py,
 config/settings.py, pages/11_Sage.py, eval_citation_support.py (new),
-supabase_migration_passage_retrieval.sql (new),
+supabase/migrations/24_passage_retrieval.sql (new),
 eval_sets/citation_support_10_3_audit.md (new, human-checked),
 tests/test_retrieval.py, tests/test_sage_agent.py,
 tests/test_sage_pipeline.py; docs ARCHITECTURE/SAGE/SUPABASE/
@@ -920,7 +920,7 @@ article Recall 0.471); (2) the scan can't retrieve chunkless articles;
 answer passage (0.370 vs scan 0.657); (4) the inert sparse leg (below).
 
 **Headline finding — the FTS sparse leg is inert for natural-language
-questions.** `match_articles` (supabase_migration_fts_articles.sql) uses
+questions.** `match_articles` (supabase/migrations/12_fts_articles.sql) uses
 `websearch_to_tsquery('english', query)`, which ANDs every content word. A
 full question ("What indexing technique reduces container cold start times
 on Deep Learning AMIs and containers?") requires the article to contain

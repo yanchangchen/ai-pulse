@@ -1,4 +1,4 @@
--- supabase_migration_custom_keywords.sql
+-- supabase/migrations/04_custom_keywords.sql
 -- Adds the custom_keywords table used as the cloud persistence layer for
 -- theme keyword overlays. Falls back to config/custom_keywords.json when
 -- Supabase is unavailable.

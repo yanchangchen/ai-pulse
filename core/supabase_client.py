@@ -126,10 +126,10 @@ class SupabaseManager:
         The summary dict may also carry `_source` and `_generation_log` keys
         set by the summariser.  If the `theme_summaries` table has the
         optional `generation_source` and `generation_log` columns (see
-        ``supabase_migration_provenance.sql``), they are populated; otherwise
+        ``supabase/migrations/06_provenance.sql``), they are populated; otherwise
         the writes silently fall back to the legacy row shape.  The same
         graceful degradation applies to `further_reading` (see
-        ``supabase_migration_further_reading.sql``) — required by the
+        ``supabase/migrations/07_further_reading.sql``) — required by the
         Quality Evaluation grounding judge.
 
         Returns:
@@ -194,8 +194,8 @@ class SupabaseManager:
                 drop = set(named) if named else set(optional_cols)
                 logger.warning(
                     "theme_summaries schema drift; retrying upsert without %s. "
-                    "Run supabase_migration_further_reading.sql / "
-                    "supabase_migration_provenance.sql to enable the full row shape.",
+                    "Run supabase/migrations/07_further_reading.sql / "
+                    "supabase/migrations/06_provenance.sql to enable the full row shape.",
                     sorted(drop),
                 )
                 try:
@@ -588,7 +588,7 @@ class SupabaseManager:
                         included_hashes: List[str]) -> None:
         """Advance the fair-drain counter via the record_article_seen RPC.
 
-        UPDATE-only (see supabase_migration_times_seen.sql): waiting hashes
+        UPDATE-only (see supabase/migrations/15_times_seen.sql): waiting hashes
         +1, included hashes reset to 0. Never inserts article rows.
         """
         if not self.available or (not waiting_hashes and not included_hashes):
@@ -1002,7 +1002,7 @@ class SupabaseManager:
                 return response.data[0].get("value")
             return None
         except Exception as e:
-            logger.warning(f"Failed to read app_settings '{key}' (run supabase_migration_app_settings.sql if not yet): {e}")
+            logger.warning(f"Failed to read app_settings '{key}' (run supabase/migrations/10_app_settings.sql if not yet): {e}")
             return None
 
     def upsert_app_setting(self, key: str, value: Dict) -> bool:
@@ -1027,7 +1027,7 @@ class SupabaseManager:
                 .execute()
             return True
         except Exception as e:
-            logger.warning(f"Failed to upsert app_settings '{key}' (run supabase_migration_app_settings.sql if not yet): {e}")
+            logger.warning(f"Failed to upsert app_settings '{key}' (run supabase/migrations/10_app_settings.sql if not yet): {e}")
             return False
 
     def insert_llm_call(self, row: Dict) -> bool:
@@ -1050,7 +1050,7 @@ class SupabaseManager:
             return True
         except Exception as e:
             logger.warning(
-                f"Failed to insert llm_calls row (run supabase_migration_llm_calls.sql if not yet): {e}"
+                f"Failed to insert llm_calls row (run supabase/migrations/11_llm_calls.sql if not yet): {e}"
             )
             return False
 
@@ -1441,7 +1441,7 @@ class SupabaseManager:
         (title/summary/theme/source/link/published_at/run_date), or ``None``
         when unavailable or the RPC is missing. Optional date/theme bounds
         are applied by the RPC *after* an over-fetched ANN scan (HNSW+filter
-        under-fill gotcha — see supabase_migration_hybrid_retrieval.sql).
+        under-fill gotcha — see supabase/migrations/16_hybrid_retrieval.sql).
         Bounds are sent only when set, so the unbounded Phase 3 gate call
         keeps working on pre-Phase-5 databases; a bounded call there fails
         to resolve and returns None, degrading the hybrid to its sparse leg.
@@ -1698,8 +1698,8 @@ class SupabaseManager:
                         # retry ladder).
                         logger.warning(
                             "theme_summaries optional columns missing; retrying "
-                            "core select (run supabase_migration_provenance.sql "
-                            "/ supabase_migration_further_reading.sql if not yet)"
+                            "core select (run supabase/migrations/06_provenance.sql "
+                            "/ supabase/migrations/07_further_reading.sql if not yet)"
                         )
                         select_cols = core_select
                         continue  # retry the same chunk
@@ -1742,7 +1742,7 @@ class SupabaseManager:
         except Exception as e:
             logger.warning(
                 f"Failed to read monthly_syntheses "
-                f"(run supabase_migration_monthly_syntheses.sql if not yet): {e}"
+                f"(run supabase/migrations/17_monthly_syntheses.sql if not yet): {e}"
             )
             return None
 
@@ -1786,7 +1786,7 @@ class SupabaseManager:
                     time.sleep(1.0)
         logger.warning(
             f"Failed to upsert monthly synthesis {year_month}/{theme_name} "
-            f"(run supabase_migration_monthly_syntheses.sql if not yet): {last_error}"
+            f"(run supabase/migrations/17_monthly_syntheses.sql if not yet): {last_error}"
         )
         return False
 
@@ -2085,7 +2085,7 @@ class SupabaseManager:
                 return True
             except Exception:
                 # Schema drift: pre-migration databases lack answer_mode
-                # (supabase_migration_sage_evaluations_mode.sql). Retry
+                # (supabase/migrations/18_sage_evaluations_mode.sql). Retry
                 # without it so judging never breaks while pending.
                 if "answer_mode" in row:
                     retry = {k: v for k, v in row.items() if k != "answer_mode"}
@@ -2146,7 +2146,7 @@ class SupabaseManager:
                 if resp.data:
                     return resp.data[0]
             except Exception as e:
-                logger.warning(f"sage_reply_feedback insert failed (run supabase_migration_sage_reply_feedback.sql if not yet): {e}")
+                logger.warning(f"sage_reply_feedback insert failed (run supabase/migrations/19_sage_reply_feedback.sql if not yet): {e}")
         # Local fallback
         try:
             local = self._load_local_reply_feedback()
@@ -2255,7 +2255,7 @@ class SupabaseManager:
         Phase 9.3: ``date_from``/``date_to``/``source_filter`` persist the
         RESOLVED research scope (date_to exclusive, matching the UI preset
         resolution).  They ride in the payload for both stores; the native
-        table needs `supabase_migration_sage_conversation_scope.sql` — until
+        table needs `supabase/migrations/21_sage_conversation_scope.sql` — until
         it is applied, the sync_metadata fallback carries them unchanged.
         """
         import uuid

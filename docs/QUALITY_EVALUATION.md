@@ -36,7 +36,7 @@ points as gaps instead of the persisted 1.0 placeholder.
 | **Faithfulness Score** | LLM-as-Judge | Are summaries truthful without hallucination? | Extracts claims from bullet points, fact-checks against source articles. | ≥ 80% |
 | **Sage Faithfulness** | LLM-as-Judge (chat-time) | Are Sage chat answers grounded in the context they received? | Each successful reply is judged against the exact wiki/article context it was given; one `sage_evaluations` row per reply (Phase 2 evaluation baseline). | ≥ 80% |
 | **Uniqueness Score** | Hybrid Heuristic + LLM | Are summaries distinct across themes/runs? | Jaccard/cosine text overlap filtering; LLM pairwise judge for ambiguous bands. | ≥ 80% |
-| **Grounding Score** | Deterministic | Do "Further Reading" links point to real articles? | Cross-references cited titles/links against the input source set. Reports *Skipped* (not a vacuous 100%) when a run has no persisted citations — requires `supabase_migration_further_reading.sql`. | 100% |
+| **Grounding Score** | Deterministic | Do "Further Reading" links point to real articles? | Cross-references cited titles/links against the input source set. Reports *Skipped* (not a vacuous 100%) when a run has no persisted citations — requires `supabase/migrations/07_further_reading.sql`. | 100% |
 | **Structural Compliance** | Deterministic | Is the summary properly formatted? | Validates 5 mandatory sections and sentence count bounds (3–7) on prose. Sections absent from a legacy schema are skipped, not failed. | 100% |
 | **Coverage Score** | Deterministic | Did the summary capture key information from all articles? | Source article title/entity token recall across the generated summary's **narrative sections only** (`_NARRATIVE_SECTION_KEYS` — metadata such as the 4.1 `skipped_articles` title payload must never count as prose, or the backlog list inflates recall). | ≥ 70% |
 | **Temporal Coherence** | Deterministic | Is the summary updating week-over-week? | Compares active summary against past runs to flag stale text repetition. | ≥ 75% |
@@ -55,14 +55,14 @@ never masquerades as mass hallucination in the trend chart. The Quality Evaluati
 the rolling mean, per-reply score history, and recent unsupported claims from this table. It is
 the Phase 2 baseline: per the recorded sequencing decision there is no pre-2.1 baseline, so
 Phase 3 retrieval changes get measured against the post-2.3 batch that accumulates here.
-Requires `supabase_migration_sage_evaluations.sql`.
+Requires `supabase/migrations/13_sage_evaluations.sql`.
 
 **Mode tagging (Phase 7):** rows carry `answer_mode` (`fast` | `deep`; NULL = legacy
 "untagged"), passed by the Sage page per reply. Deep-mode replies are judged against the
 pipeline's *rebuilt* context, not the fast-path one. The page offers a mode filter plus
 per-mode rolling means, so the pre-checked deep population can be compared against the fast
 one (evaluation gate 8 will use this split). The insert retries without the column
-pre-migration (`supabase_migration_sage_evaluations_mode.sql`).
+pre-migration (`supabase/migrations/18_sage_evaluations_mode.sql`).
 
 **Sage grounding guard (Phase 8.2):** a 🛡️ toggle next to the auto-remediation
 toggle arms `core/sage_guard.py` — after every chat-time judgment it re-checks the
@@ -92,10 +92,10 @@ When scores fall below threshold, users fix issues directly in the UI — no bac
 
 4. **📌 Watchlist Term Suggestions** — Surfaces high-signal terms missing from the theme keyword sets; click Apply to map each term into the matching theme's keywords (weight 2, persisted to custom keywords), closing the suggestion loop. Suggestions are deduplicated against existing theme keywords and active `keyword_suggestions` rows before they are stored.
 
-Suggestions persist to the `keyword_suggestions` Supabase table (run `supabase_migration_keywords.sql` once to create it). Set `LLM_DEBUG=1` in `.env` to dump prompts and raw responses for debugging.
+Suggestions persist to the `keyword_suggestions` Supabase table (run `supabase/migrations/03_keywords.sql` once to create it). Set `LLM_DEBUG=1` in `.env` to dump prompts and raw responses for debugging.
 
 Grounding and Structural Compliance read the persisted `further_reading` column — run
-`supabase_migration_further_reading.sql` once on existing deployments.
+`supabase/migrations/07_further_reading.sql` once on existing deployments.
 
 ## Auto-Remediation (opt-in, bounded, reversible)
 
@@ -154,7 +154,7 @@ WARNING) so scores stay comparable across evaluations; the choice is recorded in
 
 Judge infra failures are **excluded from scores** (counted in `raw_metrics`), skipped
 judges render as chart gaps, and the grounding/structural judges need
-`supabase_migration_further_reading.sql`.
+`supabase/migrations/07_further_reading.sql`.
 
 ### Pending keyword suggestions
 

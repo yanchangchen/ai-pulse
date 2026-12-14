@@ -318,7 +318,7 @@ def _load_summaries_for_run(supabase, run_id: str) -> Dict[str, Dict]:
 
     Includes ``further_reading`` (needed by the grounding and structural
     compliance judges).  Deployments that haven't run
-    ``supabase_migration_further_reading.sql`` yet get a graceful retry
+    ``supabase/migrations/07_further_reading.sql`` yet get a graceful retry
     without that column instead of an empty result.
     """
     base_cols = ("theme_name, what_is_happening, engineering_tradeoffs, "
@@ -335,7 +335,7 @@ def _load_summaries_for_run(supabase, run_id: str) -> Dict[str, Dict]:
             return {}
         logger.warning(
             "theme_summaries lacks further_reading (run "
-            "supabase_migration_further_reading.sql); retrying without it "
+            "supabase/migrations/07_further_reading.sql); retrying without it "
             "for run %s: %s", run_id, exc,
         )
         try:
@@ -1463,7 +1463,7 @@ def grounding_judge(
     if total == 0:
         # No citations to verify — a vacuous 1.0 would masquerade as a
         # perfect score.  Mark skipped so the UI/recommendations ignore it.
-        # (Legacy runs pre-dating supabase_migration_further_reading.sql
+        # (Legacy runs pre-dating supabase/migrations/07_further_reading.sql
         # have no persisted further_reading section.)
         return 1.0, {"matched": 0, "total": 0, "skipped": True,
                      "notes": "no further_reading citations found"}

@@ -92,7 +92,7 @@ Key files:
 | Cloudflare implementation (live) | `core/ai_gateway/providers/cloudflare.py` (`@cf/baai/bge-base-en-v1.5`, 768 dims) |
 | Gemini implementation (code default) | `core/ai_gateway/providers/gemini.py` (`models.embed_content`, `output_dimensionality=768`) |
 | Settings | `config/settings.py` (`EMBEDDING_PROVIDER`, `GEMINI_EMBEDDING_MODEL`, `CLOUDFLARE_EMBEDDING_MODEL`, `EMBEDDING_DIMENSIONS`, `get_embedding_settings()`) |
-| Storage | `supabase_migration_article_embeddings.sql` (`article_embeddings`, `match_article_embeddings`) |
+| Storage | `supabase/migrations/14_article_embeddings.sql` (`article_embeddings`, `match_article_embeddings`) |
 | Manual backfill | `backfill_embeddings.py` |
 | Ingest hook | `core/bg_refresher.py` (after persistence, best-effort) |
 

@@ -328,7 +328,7 @@ classifier/summariser only for backward compatibility and quota state.
   → silent no-op, `Provenance.trace_id` stays `None`. See docs/CONFIGURATION.md.
 - `call_log.py` — durable observability mirror: every completed gateway execution
   (LLM success, deterministic fallback, total failure) is appended to the Supabase
-  `llm_calls` table (migration: `supabase_migration_llm_calls.sql`) on a fire-and-forget
+  `llm_calls` table (migration: `supabase/migrations/11_llm_calls.sql`) on a fire-and-forget
   daemon thread, availability-gated so offline runs and tests stay quiet. This is the
   project's token/cost accounting — free-tier trace backends only retain ~30 days, so
   `llm_calls` is the permanent record upgrade decisions are made from. `trace_id`

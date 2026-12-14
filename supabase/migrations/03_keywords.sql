@@ -1,4 +1,4 @@
--- supabase_migration_keywords.sql
+-- supabase/migrations/03_keywords.sql
 -- Adds the keyword_suggestions table used by the Quality Evaluation page.
 -- Run once in the Supabase SQL Editor on existing projects.
 

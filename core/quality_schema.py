@@ -42,7 +42,7 @@ CREATE POLICY "Public read access for quality_evaluations"
 """
 
 # DDL for the keyword_suggestions table that backs the new feature
-# added in commit 965b112.  Run supabase_migration_keywords.sql once to
+# added in commit 965b112.  Run supabase/migrations/03_keywords.sql once to
 # create it on existing projects.
 KEYWORD_SUGGESTIONS_DDL = """
 CREATE TABLE IF NOT EXISTS keyword_suggestions (

@@ -122,7 +122,7 @@ Estimates are **focused engineering days for one person**, excluding calendar wa
 > splitter — trafilatura 2.x ships none — 400–800 tokens, 12%
 > sentence-boundary overlap, ≤20/article, context-prefix v1 with a
 > nearest-heading heuristic, exact `start_char`/`end_char` offsets),
-> `supabase_migration_article_chunks.sql` (`halfvec(768)`, resumable backlog
+> `supabase/migrations/23_article_chunks.sql` (`halfvec(768)`, resumable backlog
 > RPCs, `v_chunk_backlog`), `backfill_chunks.py`, ingest hook 4.7, 34 tests.
 > **Final state: 26,465 chunks over 4,909 articles; avg 712 tokens; 0 empty;
 > 0 over-cap; embedding backlog 0; 100% `@cf/baai/bge-base-en-v1.5`.**

@@ -2,7 +2,7 @@
 
 Every completed gateway execution (LLM success, deterministic fallback, and
 total failure) is mirrored into the Supabase ``llm_calls`` table (created by
-``supabase_migration_llm_calls.sql``).  This is the project's only durable
+``supabase/migrations/11_llm_calls.sql``).  This is the project's only durable
 token/cost accounting: provider-reported usage flows from the provider
 adapters through ``Provenance.tokens_in`` / ``tokens_out`` into a row here.
 

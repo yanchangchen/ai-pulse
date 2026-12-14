@@ -1,4 +1,4 @@
--- supabase_migration_app_settings.sql
+-- supabase/migrations/10_app_settings.sql
 -- Adds the app_settings key-value table used as the cloud persistence layer
 -- for evaluation-driven configuration (summariser tuner + classification
 -- settings from config/custom_settings.json, and the auto-remediation

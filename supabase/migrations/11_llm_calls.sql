@@ -1,4 +1,4 @@
--- supabase_migration_llm_calls.sql
+-- supabase/migrations/11_llm_calls.sql
 -- Adds the llm_calls observability log: every completed Model Gateway
 -- execution (LLM success, deterministic fallback, total failure) is
 -- mirrored here by core/ai_gateway/call_log.py with provider-reported

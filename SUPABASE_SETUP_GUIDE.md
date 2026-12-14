@@ -65,14 +65,14 @@ SUPABASE_KEY = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 The Feedback page uses a table added by a separate migration:
 
 1. In the Supabase SQL Editor, create a new query.
-2. Copy the entire contents of `supabase_migration_user_feedback.sql` from this repository.
+2. Copy the entire contents of `supabase/migrations/08_user_feedback.sql` from this repository.
 3. Paste it into the SQL editor and click **"Run"**.
 
 This creates the `user_feedback` table, indexes, and Row Level Security policies used by page 8.
 
 ### Apply the remaining migrations
 
-The base schema is only the starting point. Apply the `supabase_migration_*.sql` files in the repository root, roughly in the order listed in [docs/SUPABASE.md — Migrations](docs/SUPABASE.md#migrations): dedup, keywords, quality metrics, provenance, user feedback, backfill articles, app settings, `llm_calls`, article FTS, Sage evaluations, article embeddings (pgvector), `times_seen`, hybrid retrieval, monthly syntheses, Sage evaluation mode, Sage reply feedback, **article content (Phase 10.1 full text)**, and **article chunks (Phase 10.2 passages)**. Each migration is idempotent and safe to re-run; features whose migration is missing degrade gracefully (e.g. the `times_seen` counter falls back to local JSON, and the content/chunk ingest steps become no-ops). After the two evidence migrations, drain the backlog with `python backfill_content.py` and then `python backfill_chunks.py` (both resume from the database).
+The base schema is only the starting point. Apply the numbered files in [`supabase/migrations/`](supabase/migrations/) in ascending order; the full index, fresh-install steps, and dependency notes are in [`supabase/migrations/README.md`](supabase/migrations/README.md) and summarized in [docs/SUPABASE.md — Migrations](docs/SUPABASE.md#migrations). The set covers dedup/processed-article tracking, keyword suggestions and custom keywords, quality/provenance columns, user and Sage feedback, app settings, `llm_calls`, article FTS, Sage evaluations/conversations, pgvector embeddings, `times_seen`, hybrid retrieval, monthly syntheses, **article content (Phase 10.1 full text)**, and **article chunks (Phase 10.2 passages)**. Each migration is idempotent and safe to re-run; features whose migration is missing degrade gracefully (e.g. the `times_seen` counter falls back to local JSON, and the content/chunk ingest steps become no-ops). After the two evidence migrations, drain the backlog with `python backfill_content.py` and then `python backfill_chunks.py` (both resume from the database).
 
 **What this creates:**
 - `trend_runs` table: Each ai-pulse execution
@@ -232,7 +232,7 @@ for summary in history:
 
 **Problem:** The Feedback page is enabled, but the `user_feedback` migration has not been applied to the configured Supabase project.
 
-**Solution:** Run `supabase_migration_user_feedback.sql` in the Supabase SQL Editor. Then refresh the app. If the table is visible in **Table Editor** but the error persists, run this SQL to refresh PostgREST's schema cache:
+**Solution:** Run `supabase/migrations/08_user_feedback.sql` in the Supabase SQL Editor. Then refresh the app. If the table is visible in **Table Editor** but the error persists, run this SQL to refresh PostgREST's schema cache:
 
 ```sql
 NOTIFY pgrst, 'reload schema';

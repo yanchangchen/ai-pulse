@@ -1,4 +1,4 @@
--- supabase_migration_article_embeddings.sql
+-- supabase/migrations/14_article_embeddings.sql
 -- Phase 3: dense vector embeddings on articles (the storage half of Pillar A).
 --
 -- Sage's Tier-1 retrieval is currently keyword/FTS-only (match_articles over

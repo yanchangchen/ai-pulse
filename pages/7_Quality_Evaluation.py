@@ -135,7 +135,7 @@ with st.expander("📖 Guide: How Evaluation Checks Work & In-App Remedy Actions
     | **Categoriser Accuracy** | LLM-as-Judge | Are articles being sorted into the right themes? | Re-classifies a stratified sample of articles via LLM and compares predicted themes against active assignments. | ≥ 80% |
     | **Faithfulness Score** | LLM-as-Judge | Are the generated summaries truthful to the original articles without making things up? | Extracts claims from summary bullet points and uses LLM fact-checking against theme-filtered source article text. | ≥ 80% |
     | **Uniqueness Score** | Hybrid Heuristic + LLM | Are different theme summaries distinct, or are they repeating the same stories across themes/runs? | Performs Jaccard/cosine text overlap filtering; invokes LLM pairwise uniqueness judge when overlap is in ambiguous bands. | ≥ 80% |
-    | **Grounding Score** | Deterministic | Do the "Further Reading" links point to real articles fetched in the run? | Cross-references cited titles/links in `further_reading` against the exact set of input source articles. When no citations exist (e.g. legacy rows saved before `supabase_migration_further_reading.sql`), the check reports **Skipped** rather than a vacuous 100%. | 100% |
+    | **Grounding Score** | Deterministic | Do the "Further Reading" links point to real articles fetched in the run? | Cross-references cited titles/links in `further_reading` against the exact set of input source articles. When no citations exist (e.g. legacy rows saved before `supabase/migrations/07_further_reading.sql`), the check reports **Skipped** rather than a vacuous 100%. | 100% |
     | **Structural Compliance** | Deterministic | Is the summary complete and properly shaped? | Validates all 5 persisted sections (`what_is_happening`, `engineering_tradeoffs`, `product_impact`, `what_to_watch`, `further_reading`) are non-empty and prose sections hold 3–7 sentences. Sections absent from a legacy schema are skipped, not failed. | 100% |
     | **Coverage Score** | Deterministic | Did the summary capture key information from all fetched articles, or did it ignore most of them? | Measures source article title/entity token recall across the generated theme summary. | ≥ 70% |
     | **Temporal Coherence** | Deterministic | Is the summary actually updating week-over-week, or is it echoing static past summaries? | Compares active summary against past run summaries to verify evolution claims and flag stale text repetition. | ≥ 75% |
@@ -912,7 +912,7 @@ if not _sage_evals:
         "No Sage judgments yet.  Each grounded Sage reply (on the **Sage** page, "
         "fast or 🔬 deep-research mode) is judged in the background against the "
         "exact context it was given — ask Sage a few questions to start the "
-        "baseline.  Requires `supabase_migration_sage_evaluations.sql`."
+        "baseline.  Requires `supabase/migrations/13_sage_evaluations.sql`."
     )
 else:
     import pandas as _pd

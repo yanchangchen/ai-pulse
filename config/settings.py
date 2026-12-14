@@ -362,7 +362,7 @@ DUPLICATE_RUN_WINDOW_MINUTES: int = 30
 # The overlay is Supabase-backed: see the persistence block below.
 CUSTOM_SETTINGS_FILE = Path(__file__).parent / "custom_settings.json"
 # Key used in the Supabase app_settings table (see
-# supabase_migration_app_settings.sql).
+# supabase/migrations/10_app_settings.sql).
 CUSTOM_SETTINGS_KEY = "custom_settings"
 
 # ---------------------------------------------------------------------------

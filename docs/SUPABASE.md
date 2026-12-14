@@ -18,28 +18,37 @@ Core 4 tables in `supabase_schema.sql`:
 
 ## Migrations
 
-Run in the SQL Editor, roughly in order:
+Ordered, idempotent SQL files live in [`supabase/migrations/`](../supabase/migrations/).
+The full index, fresh-install steps, and dependency notes are in
+[`supabase/migrations/README.md`](../supabase/migrations/README.md). Run them in the SQL
+Editor in ascending order. For a fresh project, run
+[`supabase_schema.sql`](../supabase_schema.sql) first (core tables), then the numbered
+migrations.
 
-1. `supabase_migration_dedup.sql`
-2. `supabase_migration_keywords.sql` — `keyword_suggestions`
-3. `supabase_migration_quality_metrics.sql` — 4 deterministic-judge score columns on `quality_evaluations`
-4. `supabase_migration_provenance.sql` — `generation_source` / `generation_log`
-5. `supabase_migration_user_feedback.sql` — page 8 feedback
-6. `supabase_migration_backfill_articles.sql`
-7. `supabase_migration_app_settings.sql` — `app_settings` KV store for evaluation-driven config
-8. `supabase_migration_llm_calls.sql` — `llm_calls` append-only observability log
-9. `supabase_migration_fts_articles.sql` — `articles.search_vector` (generated tsvector + GIN) and the `match_articles` FTS RPC (Phase 2.3)
-10. `supabase_migration_sage_evaluations.sql` — `sage_evaluations`, the chat-time Sage faithfulness judge's score store (Phase 2 evaluation baseline)
-11. `supabase_migration_article_embeddings.sql` — `article_embeddings` (pgvector) + `get_unembedded_articles` / `match_article_embeddings` RPCs (Phase 3). Enables `CREATE EXTENSION vector`.
-12. `supabase_migration_times_seen.sql` — `articles.times_seen` + partial index + `record_article_seen(theme, waiting[], included[])` UPDATE-only RPC (Phase 4.3 fair drain). UPDATE-only on purpose: PostgREST upserts cannot express per-row increments, and a partial-column upsert would insert title-less article rows. Pre-migration databases degrade to the local JSON counter (`data/times_seen.json`).
-13. `supabase_migration_hybrid_retrieval.sql` — `match_article_embeddings` v2 (article metadata join + date/theme bounds applied after a 4x over-fetched ANN scan) and `theme_first_seen` (Phase 5.4, backfilled from the archive).
-14. `supabase_migration_monthly_syntheses.sql` — `monthly_syntheses` (Phase 6.1 Tier-3 memory): one LLM macro synthesis per theme per month, `UNIQUE(year_month, theme_name)`. No inline backfill — rollups need LLM calls, so backfill via `python backfill_monthly_syntheses.py`.
-15. `supabase_migration_sage_evaluations_mode.sql` — `sage_evaluations.answer_mode` (`fast` | `deep`, NULL = legacy): separates the Phase 7 deep-research replies from fast-path replies in the rolling faithfulness baseline. The insert path retries without the column pre-migration, so judging never breaks while pending.
-16. `supabase_migration_sage_reply_feedback.sql` — `sage_reply_feedback` (Phase 8.3): 👍/👎 ratings + optional corrections on Sage replies; down-ratings with corrections feed the exemplar corpus. Supabase-primary with local JSON fallback (`data/sage_reply_feedback.json`); public read/insert/update RLS.
-17. `supabase_migration_article_content.sql` — `articles.content_text` / `content_status` / `content_fetched_at` / `extractor` / `content_error` / `content_attempts`, the `get_articles_for_content_backfill` RPC, and the `v_content_status_counts` view (Phase 10.1 full-text acquisition). Apply before running `python backfill_content.py`; pre-migration deployments degrade to no content acquisition (the pipeline step is a no-op). **Applied 2026-12-04; backlog drained (full 6,974 · summary_only 112 · failed 314 · pending 0).**
-18. `supabase_migration_article_chunks.sql` — `article_chunks` (Phase 10.2 passage chunks): `UNIQUE(article_id, chunk_index)`, exact `start_char`/`end_char` offsets into `articles.content_text` (never re-normalise), `context_prefix`, `embedding halfvec(768)`, `run_date`/`article_id`/partial-unembedded indexes; RPCs `get_articles_for_chunk_backfill` (server-side `p_skip_sources` source tiering — the storage-gate policy, `CHUNK_SKIP_SOURCES`) and `get_unembedded_chunks`; view `v_chunk_backlog`. There is deliberately **no `embed_text` column** — the embedded string is derived via `core.chunker.compose_chunk_embed_text(context_prefix, text, CHUNK_EMBED_MAX_CHARS)` at embed/re-embed time (≈1.5KB/row saved against the 12-month ≤300MB gate). **No HNSW index** (deferred 2026-12-04 at the gate: ~2KB/embedded row projected ≈420MB/12mo; 10.3 uses exact-ranked scans until rows >~150k or p95 >300ms, then prefer binary-quantize + halfvec rerank). Apply before `python backfill_chunks.py`; pre-migration deployments no-op the chunk steps. **Applied 2026-12-04; CLOSED 2026-12-10 — 26,465 chunks over 4,909 articles, embedding backlog 0, 100% `@cf/baai/bge-base-en-v1.5`, 0 over-cap rows.**
-
-19. `supabase_migration_passage_retrieval.sql` — Phase 10.3 passage evidence, two RPCs returning the exact passage (`passage_text` + `start_char`/`end_char` offsets into `articles.content_text`) joined with article metadata. **`best_chunks_for_articles` is the runtime path** (added 2026-12-10): scoped exact scan over ONLY the retrieved articles' chunks (`article_id` index, `DISTINCT ON` keeps each article's best-matching chunk) — strictly additive, ranking never depends on it. **`match_article_chunks`** is the global top-k exact-ranked scan (no ANN over-fetch — HNSW deferred; bounds filter on `c.run_date`), kept for the 10.4 passage-recall eval, NOT called at runtime. Only embedded chunks participate. Pre-migration deployments skip passage attachment — retrieval never breaks while pending. **Global RPC applied 2026-12-06 (smoke: 6/8 hits passage-grounded; scan 270ms @ ~17k rows); scoped RPC applied 2026-12-10 after the retrieval gate caught the replace-the-leg design (Recall@10 0.917→0.542, p95 5.5s).**
+1. `supabase/migrations/01_dedup.sql` — `UNIQUE(content_hash, theme_name)` on `articles` + lookup index.
+2. `supabase/migrations/02_processed_articles.sql` — `trend_runs.article_fingerprint` + `processed_articles` ledger (skip near-duplicate runs).
+3. `supabase/migrations/03_keywords.sql` — `keyword_suggestions`.
+4. `supabase/migrations/04_custom_keywords.sql` — `custom_keywords` table + RLS (cloud persistence for theme keyword overlays; local `config/custom_keywords.json` fallback).
+5. `supabase/migrations/05_quality_metrics.sql` — 4 deterministic-judge score columns on `quality_evaluations`.
+6. `supabase/migrations/06_provenance.sql` — `generation_source` / `generation_log`.
+7. `supabase/migrations/07_further_reading.sql` — `theme_summaries.further_reading` (persisted citations for the grounding and structural judges).
+8. `supabase/migrations/08_user_feedback.sql` — page 8 feedback.
+9. `supabase/migrations/09_backfill_articles.sql` — data backfill for missing `published_at` / `source_name` (no schema change).
+10. `supabase/migrations/10_app_settings.sql` — `app_settings` KV store for evaluation-driven config.
+11. `supabase/migrations/11_llm_calls.sql` — `llm_calls` append-only observability log.
+12. `supabase/migrations/12_fts_articles.sql` — `articles.search_vector` (generated tsvector + GIN) and the `match_articles` FTS RPC (Phase 2.3).
+13. `supabase/migrations/13_sage_evaluations.sql` — `sage_evaluations`, the chat-time Sage faithfulness judge's score store (Phase 2 evaluation baseline).
+14. `supabase/migrations/14_article_embeddings.sql` — `article_embeddings` (pgvector) + `get_unembedded_articles` / `match_article_embeddings` RPCs (Phase 3). Enables `CREATE EXTENSION vector`.
+15. `supabase/migrations/15_times_seen.sql` — `articles.times_seen` + partial index + `record_article_seen(theme, waiting[], included[])` UPDATE-only RPC (Phase 4.3 fair drain). UPDATE-only on purpose: PostgREST upserts cannot express per-row increments, and a partial-column upsert would insert title-less article rows. Pre-migration databases degrade to the local JSON counter (`data/times_seen.json`).
+16. `supabase/migrations/16_hybrid_retrieval.sql` — `match_article_embeddings` v2 (article metadata join + date/theme bounds applied after a 4x over-fetched ANN scan) and `theme_first_seen` (Phase 5.4, backfilled from the archive).
+17. `supabase/migrations/17_monthly_syntheses.sql` — `monthly_syntheses` (Phase 6.1 Tier-3 memory): one LLM macro synthesis per theme per month, `UNIQUE(year_month, theme_name)`. No inline backfill — rollups need LLM calls, so backfill via `python backfill_monthly_syntheses.py`.
+18. `supabase/migrations/18_sage_evaluations_mode.sql` — `sage_evaluations.answer_mode` (`fast` | `deep`, NULL = legacy): separates the Phase 7 deep-research replies from fast-path replies in the rolling faithfulness baseline. The insert path retries without the column pre-migration, so judging never breaks while pending.
+19. `supabase/migrations/19_sage_reply_feedback.sql` — `sage_reply_feedback` (Phase 8.3): 👍/👎 ratings + optional corrections on Sage replies; down-ratings with corrections feed the exemplar corpus. Supabase-primary with local JSON fallback (`data/sage_reply_feedback.json`); public read/insert/update RLS.
+20. `supabase/migrations/20_sage_conversations.sql` — `sage_conversations` table for saved threads (title, theme/period filters, messages JSONB) with CRUD RLS; local JSON mirror pre-migration.
+21. `supabase/migrations/21_sage_conversation_scope.sql` — resolved scope columns on `sage_conversations` (`date_from` / `date_to` / `source_filter`, Phase 9.3); additive and nullable, so legacy threads restore unchanged.
+22. `supabase/migrations/22_article_content.sql` — `articles.content_text` / `content_status` / `content_fetched_at` / `extractor` / `content_error` / `content_attempts`, the `get_articles_for_content_backfill` RPC, and the `v_content_status_counts` view (Phase 10.1 full-text acquisition). Apply before running `python backfill_content.py`; pre-migration deployments degrade to no content acquisition (the pipeline step is a no-op). **Applied 2026-12-04; backlog drained (full 6,974 · summary_only 112 · failed 314 · pending 0).**
+23. `supabase/migrations/23_article_chunks.sql` — `article_chunks` (Phase 10.2 passage chunks): `UNIQUE(article_id, chunk_index)`, exact `start_char`/`end_char` offsets into `articles.content_text` (never re-normalise), `context_prefix`, `embedding halfvec(768)`, `run_date`/`article_id`/partial-unembedded indexes; RPCs `get_articles_for_chunk_backfill` (server-side `p_skip_sources` source tiering — the storage-gate policy, `CHUNK_SKIP_SOURCES`) and `get_unembedded_chunks`; view `v_chunk_backlog`. There is deliberately **no `embed_text` column** — the embedded string is derived via `core.chunker.compose_chunk_embed_text(context_prefix, text, CHUNK_EMBED_MAX_CHARS)` at embed/re-embed time (≈1.5KB/row saved against the 12-month ≤300MB gate). **No HNSW index** (deferred 2026-12-04 at the gate: ~2KB/embedded row projected ≈420MB/12mo; 10.3 uses exact-ranked scans until rows >~150k or p95 >300ms, then prefer binary-quantize + halfvec rerank). Apply before `python backfill_chunks.py`; pre-migration deployments no-op the chunk steps. **Applied 2026-12-04; CLOSED 2026-12-10 — 26,465 chunks over 4,909 articles, embedding backlog 0, 100% `@cf/baai/bge-base-en-v1.5`, 0 over-cap rows.**
+24. `supabase/migrations/24_passage_retrieval.sql` — Phase 10.3 passage evidence, two RPCs returning the exact passage (`passage_text` + `start_char`/`end_char` offsets into `articles.content_text`) joined with article metadata. **`best_chunks_for_articles` is the runtime path** (added 2026-12-10): scoped exact scan over ONLY the retrieved articles' chunks (`article_id` index, `DISTINCT ON` keeps each article's best-matching chunk) — strictly additive, ranking never depends on it. **`match_article_chunks`** is the global top-k exact-ranked scan (no ANN over-fetch — HNSW deferred; bounds filter on `c.run_date`), kept for the 10.4 passage-recall eval, NOT called at runtime. Only embedded chunks participate. Pre-migration deployments skip passage attachment — retrieval never breaks while pending. **Global RPC applied 2026-12-06 (smoke: 6/8 hits passage-grounded; scan 270ms @ ~17k rows); scoped RPC applied 2026-12-10 after the retrieval gate caught the replace-the-leg design (Recall@10 0.917→0.542, p95 5.5s).**
 
 ## `llm_calls`
 
@@ -161,7 +170,7 @@ RLS is enabled with read-only public access (`app_settings` / `custom_keywords` 
 ## `app_settings` KV store
 
 `core/supabase_client.py` `get_app_setting()` / `upsert_app_setting()` are the generic
-accessors; the table comes from `supabase_migration_app_settings.sql` (already applied to
+accessors; the table comes from `supabase/migrations/10_app_settings.sql` (already applied to
 the live project; sync degrades to local-only when missing). Used for the
 `custom_settings` overlay and auto-remediation state persistence — see
 [docs/CONFIGURATION.md](CONFIGURATION.md#summariser-tuner-settings--configcustom_settingsjson).

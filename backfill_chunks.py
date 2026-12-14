@@ -17,7 +17,7 @@ Usage:
     python backfill_chunks.py --source "Anthropic Engineering"
     python backfill_chunks.py --verbose
 
-Requires ``supabase_migration_article_chunks.sql`` to be applied; without it
+Requires ``supabase/migrations/23_article_chunks.sql`` to be applied; without it
 the run reports zeros and exits cleanly.  Only ``content_status='full'``
 articles are chunked — teaser-only rows keep their article-level vector.
 """

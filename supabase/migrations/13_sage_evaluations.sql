@@ -1,4 +1,4 @@
--- supabase_migration_sage_evaluations.sql
+-- supabase/migrations/13_sage_evaluations.sql
 -- Phase 2 gate: the Sage faithfulness judge's durable score store.
 --
 -- Every successful Sage reply is judged in the background (chat-time,

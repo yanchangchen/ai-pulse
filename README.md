@@ -118,8 +118,8 @@ See [`SUPABASE_SETUP_GUIDE.md`](./SUPABASE_SETUP_GUIDE.md) for the full schema a
 If you are upgrading an existing Supabase project, also run:
 
 ```sql
--- Run in Supabase SQL Editor
-\i supabase_migration_processed_articles.sql
+-- In the Supabase SQL Editor, paste the contents of:
+-- supabase/migrations/02_processed_articles.sql
 ```
 
 This adds:
@@ -132,7 +132,7 @@ If your existing `articles` table contains duplicate `(content_hash, theme_name)
 #### Supabase migration for full-text acquisition (Phase 10.1)
 
 To store extracted article bodies (`articles.content_text`) and enable the resumable
-backlog, run `supabase_migration_article_content.sql` in the SQL editor, then drain
+backlog, run `supabase/migrations/22_article_content.sql` in the SQL editor, then drain
 the existing archive:
 
 ```bash
@@ -146,7 +146,7 @@ keeps working from `title + summary`.
 #### Supabase migration for passage chunks (Phase 10.2)
 
 To slice the full text into passage chunks with embeddings, run
-`supabase_migration_article_chunks.sql` in the SQL editor, then:
+`supabase/migrations/23_article_chunks.sql` in the SQL editor, then:
 
 ```bash
 python backfill_chunks.py --limit 200   # repeat, or omit --limit to drain

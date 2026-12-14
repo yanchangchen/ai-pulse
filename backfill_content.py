@@ -14,7 +14,7 @@ Usage:
     python backfill_content.py --include-failed --limit 40
     python backfill_content.py --sleep 2 --verbose
 
-Requires the Phase 10.1 migration (``supabase_migration_article_content.sql``)
+Requires the Phase 10.1 migration (``supabase/migrations/22_article_content.sql``)
 to write anything; without it the run reports 0 and exits cleanly.  Extraction
 is polite by default: per-host delay, robots.txt checks, and a capped download.
 """

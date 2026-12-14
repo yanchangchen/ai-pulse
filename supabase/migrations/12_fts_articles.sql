@@ -1,4 +1,4 @@
--- supabase_migration_fts_articles.sql
+-- supabase/migrations/12_fts_articles.sql
 -- Phase 2.3: proper full-text search on articles for Sage's Tier-1
 -- evidence retrieval.
 --

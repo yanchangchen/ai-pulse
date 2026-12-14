@@ -251,7 +251,7 @@ def test_save_theme_summary_upserts_on_run_theme_conflict():
 
 
 def test_save_theme_summary_drops_missing_columns_on_legacy_schema():
-    """A deployment that hasn't run supabase_migration_further_reading.sql
+    """A deployment that hasn't run supabase/migrations/07_further_reading.sql
     must still persist summaries — the retry drops only the offending
     optional column(s) instead of failing the write."""
     from core.supabase_client import SupabaseManager

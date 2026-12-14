@@ -231,7 +231,7 @@ GRANT SELECT, INSERT, UPDATE ON processed_articles TO anon;
 -- Table 7: App Settings
 -- Key-value store for evaluation-driven configuration (summariser tuner,
 -- classification settings, auto-remediation state) so it survives app
--- restarts and redeploys. See supabase_migration_app_settings.sql for
+-- restarts and redeploys. See supabase/migrations/10_app_settings.sql for
 -- existing projects.
 
 CREATE TABLE IF NOT EXISTS app_settings (

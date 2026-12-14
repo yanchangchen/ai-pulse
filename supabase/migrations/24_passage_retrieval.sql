@@ -23,7 +23,7 @@
 --    passage-recall eval and ad-hoc probes (NOT called at runtime).
 --    EXACT-RANKED SCAN, deliberately no ANN over-fetch: the HNSW index on
 --    article_chunks is deferred (2026-12-04 storage-gate decision — see
---    supabase_migration_article_chunks.sql).  Without an index, Postgres
+--    supabase/migrations/23_article_chunks.sql).  Without an index, Postgres
 --    computes distances over the filtered set and sorts: perfect recall.
 --    MEASURED 2026-12-06: 270ms server-side at 16,985 embedded rows;
 --    ~linear growth.  The Phase 5 4x over-fetch gotcha applies ONLY to

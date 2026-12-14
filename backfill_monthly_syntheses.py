@@ -17,7 +17,7 @@ Usage:
     python backfill_monthly_syntheses.py --limit 7           # cap the number of calls
 
 Requires Supabase credentials and the Phase 6.1 migration applied
-(supabase_migration_monthly_syntheses.sql); offline or pre-migration the
+(supabase/migrations/17_monthly_syntheses.sql); offline or pre-migration the
 run reports 0 and exits cleanly. LLM calls route through the Model Gateway
 (TaskType.SYNTHESISE) with the usual provenance and llm_calls accounting.
 """
