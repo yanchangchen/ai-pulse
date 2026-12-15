@@ -128,6 +128,8 @@ def run_sage_question(
     manager=None,
     judge=None,
     settings_overrides: Optional[Dict] = None,
+    include_text: bool = False,
+    judge_answer: bool = True,
 ) -> Dict:
     """Answer + judge ONE question for one arm; return its per-question row.
 
@@ -137,6 +139,12 @@ def run_sage_question(
     ``_SAGE_DEFAULTS`` for BOTH context assembly and the chat call (the
     ``legacy`` arm additionally forces ``sage_tier3_enabled=False``); it is
     the hook a future prompt/config candidate uses as the B arm.
+
+    ``include_text`` (Phase 11.2) adds ``answer_text`` and
+    ``context_text`` (the exact context the answer saw) to the returned
+    row so the human-calibration sheet can be built from it.
+    ``judge_answer=False`` skips the 0-1 faithfulness judge when the
+    caller runs its own rubric judge instead.
 
     Failures are recorded as ``failure`` with ``score=None`` — never a
     fabricated zero (infra errors are excluded rows, not quality verdicts).
@@ -206,9 +214,12 @@ def run_sage_question(
 
                 prov = result.get("provenance") or {}
                 answer = result.get("response", "")
+                if include_text:
+                    row["answer_text"] = answer
+                    row["context_text"] = judge_context
                 if prov.get("method") != "llm":
                     row["failure"] = "chat_failed"
-                else:
+                elif judge_answer:
                     judge = judge or GatewayJudgeLLM(label="sage_macro_eval")
                     score, claims, failure = judge_sage_answer(
                         judge, question, answer, judge_context

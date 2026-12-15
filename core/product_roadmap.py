@@ -252,8 +252,8 @@ PROGRAMS = [
                 "milestones": [
                     ("11.1", "Paired A/B harness", STATUS_SHIPPED,
                      "Config A vs B on the same questions, repeated and paired, with a bootstrap confidence interval. Its self-check passed: identical runs stayed flat (3.5% false positives) and a 5% injected decline was caught 20/20 times."),
-                    ("11.2", "Human-calibrated judging", STATUS_PLANNED,
-                     "50-100 reader-scored answers compared with the AI judge, so quality scores are anchored to a human standard."),
+                    ("11.2", "Human-calibrated judging", STATUS_IN_PROGRESS,
+                     "60 answers scored by a pinned judge on a 5-point rubric; an independent first-pass review found systematic misses on absence claims, so the judge was revised and every answer rescored. The reader's ratings — the actual human check — are the remaining step before kappa/Spearman."),
                     ("11.3", "Citation and answerability metrics", STATUS_PLANNED,
                      "Citation precision and recall, link validity, and correct refusals when a question has no answer in the archive."),
                     ("11.4", "One shipping rule", STATUS_PLANNED,

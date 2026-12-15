@@ -140,6 +140,10 @@ eval sets).
 - Each question card shows the question, its ground truth (`expected_keywords` for
   retrieval sets, `answer` for QA-style sets), the `target_title` provenance article,
   notes, and the latest per-question score when a run snapshot exists.
+- The Phase 11.2 human-calibration set (`eval_sets/human_calibration.json`) is
+  discoverable here too; its human scoring and κ/Spearman analysis run via
+  `python -m core.sage_calibration` (the page lists the questions; it is not a
+  click-to-score UI yet).
 - Latest run summary comes from `app_settings` via the set's `results_key`
   (retrieval set → `retrieval_eval_latest`, written by `python -m core.retrieval_eval`;
   Sage macro-faithfulness set → `sage_eval_latest`, written by

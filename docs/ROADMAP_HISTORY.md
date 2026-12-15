@@ -1080,6 +1080,85 @@ roadmap Phase 11 11.1 shipped, Now → 11.2.
 
 ---
 
+## Phase 11.2 — Human calibration *(tooling + sample 2026-12-15; awaiting reader)*
+
+**Objective:** prove the judge is a valid proxy for a human reader, and
+detect judge drift when the model or prompt changes.
+
+**What shipped**
+
+- `core/sage_calibration.py` (new): deterministic 60-answer sample
+  (8 macro fast + 8 macro deep + 34 answerable retrieval: entity 15 /
+  conceptual 5 / temporal 8 / multi-hop 6; evenly spaced within each
+  stratum; plus 10 verified-absent questions), a
+  4-dimension 1-5 rubric (support / specificity / citation_validity /
+  usefulness), and a pinned judge (`gemini-3.5-flash-lite`, prompt
+  `11.2-v6` after the first-pass review below, temperature 0.1, no
+  cross-model fallback).
+- The LLM judge scores support/specificity/usefulness. **Citation
+  validity is deterministic** (`11.2-cite-v2`): labels are extracted and
+  matched against the full context, then scored by presence/reachability.
+  This followed a real finding: the pinned small model claimed "no
+  citations" on answers with dozens of `[Theme · Date]` labels, while
+  Qwen 3.8 Flash read them correctly. Label validity is a string check;
+  claim-level support is 11.3.
+- The judge sees the **full context the answer saw** (up to 40k chars).
+  The reader gets a 12k tail excerpt plus the same `citation_check` list.
+  The first attempt at a 12k-only shared excerpt was discarded: it made
+  the judge mark citations to entries outside the excerpt as fabricated.
+- `eval_sets/human_calibration.json` (git-tracked): answers, full
+  evidence, excerpt, citation checklist, judge scores, and null human
+  scores. Checkpointed after every answer; `--fill-failures` regenerates
+  only failed/empty rows; `--rejudge` skips rows on the current prompt
+  version and preserves a prior score when a call fails.
+- Human workflow: `--score S P C U --id ...`, `--next` to print the next
+  unscored answer, or `--export-csv` / `--import-csv` for spreadsheet
+  scoring. No judge scores are shown in the CSV or the print sheet
+  (blind rating).
+- Agreement: quadratic-weighted Cohen's κ (overall + per dimension),
+  Spearman, MAE and exact agreement; unscored answers and judge failures
+  are excluded, never zeroed. Gate: ≥30 paired answers and κ ≥0.6 OR
+  Spearman ≥0.7; below that, revise the rubric/prompt before trusting
+  any evaluation gate. Snapshot: `app_settings.sage_calibration_latest`.
+- `run_sage_question(include_text=True, judge_answer=False)` exposes the
+  answer + exact context for sheet construction without paying for the
+  chat-time faithfulness judge.
+- Tests: `tests/test_sage_calibration.py` (40) + a text/arm test in
+  `tests/test_sage_eval.py`.
+
+**Gate status: sample ready; awaiting the reader.** The first generation
+attempt (2026-12-15) was blocked by the Gemini free-tier daily request cap
+(`429`) with no Qwen key. After `QWEN_API_KEY` was configured, the full
+sample generated on Qwen 3.8 Flash: **60/60 answers** (8 macro fast +
+8 macro deep + 34 answerable retrieval + 10 unanswerable), with the pinned judge scoring all rows on
+`11.2-v5`. The judge was re-run after the citation-format fix; rows that
+hit transient judge rate limits are retried by `--rejudge` without losing
+completed work. **Next:** collect the reader's 1–5 ratings
+(`--export-csv` or `--score`), then `--analyze`. No calibration claim is
+made until κ/Spearman are recorded. If the gate fails, the documented
+next action is a rubric/prompt revision, not raising the threshold.
+
+**First-pass review (same day).** An independent LLM first-pass anchor
+(Option B, clearly labelled in `sheet.anchor`, `human_validated: false`,
+never snapshotted) read all 60 answers and grepped disputed claims
+against the evidence. Findings: the judge endorsed absence claims without
+searching the context (false first-appearance date on `t02`; a
+false-absence refusal on `n17`), plus theme misattribution (`m06`),
+a corpus-scope fabrication (`n01`), and a placeholder label (`n07`).
+Response: prompt/rules revised to `11.2-v6` / `11.2-cite-v2` and all 60
+rejudged (paced to respect the provider burst limit). Support κ rose
+0.111 → 0.664, overall κ 0.522 → 0.671 (ρ 0.592); the anchor verdict
+stays suppressed. Genuine judge misses under v6 remain for 11.3 (theme
+reachability, scope claims, placeholder labels, first-appearance
+over-trigger on `t16`). **The human ratings are still the gate.**
+
+**Files:** core/sage_calibration.py (new), core/sage_eval.py
+(`include_text` / `judge_answer`), eval_sets/human_calibration.json (new),
+tests/test_sage_calibration.py (new, 40), tests/test_sage_eval.py (+1);
+docs EVALUATION/ROADMAP_V2/SAGE/PAGES; product roadmap 11.2 in progress.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

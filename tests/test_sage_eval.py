@@ -162,6 +162,23 @@ def test_legacy_arm_applies_kill_switch_override(tmp_path):
     assert seen[2:] == [True, True]
 
 
+def test_run_sage_question_can_return_text_and_skip_judge():
+    from core.sage_eval import run_sage_question
+
+    manager = _available_manager()
+    with patch("core.sage_agent.build_wiki_context", return_value=_ctx()), \
+         patch("core.sage_agent.chat_with_sage", return_value=_chat_ok()), \
+         patch("core.evaluator.judge_sage_answer") as judge_mock:
+        row = run_sage_question(
+            {"id": "m01", "question": "Q?"}, manager=manager,
+            judge_answer=False, include_text=True,
+        )
+    assert row["answer_text"] == "An answer."
+    assert row["context_text"] == "x" * 1000
+    assert row["score"] is None and row["failure"] is None
+    judge_mock.assert_not_called()
+
+
 def test_settings_overrides_reach_assembly_and_chat(tmp_path):
     p = _two_question_set(tmp_path)
     seen = []

@@ -27,6 +27,7 @@ This document outlines key operational constraints and testing workflows for AI 
 | **Ranking Refinements (Phase 4.6)** | `python -m pytest tests/test_ranking_refinements.py` | ~1.5s |
 | **Hybrid Retrieval (Phase 5) + FTS query modes (11.1)** | `python -m pytest tests/test_retrieval.py` | ~0.3s |
 | **Paired A/B harness (Phase 11.1)** | `python -m pytest tests/test_eval_ab.py` | ~0.2s |
+| **Human calibration (Phase 11.2)** | `python -m pytest tests/test_sage_calibration.py` | ~0.5s |
 | **Sage eval / evaluation gates 6.2–8** | `python -m pytest tests/test_sage_eval.py` | ~0.1s |
 | **Fair Drain / Capacity / Map-Reduce (4.3–4.5)** | `python -m pytest tests/test_fair_drain.py tests/test_capacity.py tests/test_mapreduce.py` | ~1s |
 | **Full-text Extraction (Phase 10.1)** | `python -m pytest tests/test_content_extractor.py` | ~0.2s |
