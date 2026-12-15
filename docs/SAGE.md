@@ -96,6 +96,19 @@ chunks, kill switch off, missing RPC) → the legacy teaser brief,
 byte-identical. Details: ARCHITECTURE.md "Hybrid Retrieval", SUPABASE.md
 `best_chunks_for_articles`.
 
+**Phase 11.1 — FTS query modes:** the sparse leg's query construction is a
+setting, not hardcoded. `retrieval_fts_query_mode` = `and` (default,
+legacy `websearch_to_tsquery`), `or` (OR-of-question-terms), or `cascade`
+(AND first; OR fallback when the strict query returns fewer than
+`retrieval_fts_cascade_min` rows). `retrieval_fts_min_coverage` filters
+OR rows to those sharing N distinct question terms and stable-sorts by
+coverage. On the 10.4 set the cascade arm fired the sparse leg on
+**88/88** questions (from 4/88) but the paired A/B found **no detectable
+end-to-end difference** (article nDCG +0.032, 95% CI -0.017..+0.081), so
+the default stays `and`. Re-gate with
+`python -m core.eval_ab --preset fts --metric article_ndcg`. See
+[EVALUATION.md](EVALUATION.md) §3.8.
+
 ---
 
 ## 3. Fast path (default)
@@ -301,6 +314,13 @@ the rolling baseline. The legacy flag `--gate8` remains an alias. For the
 vocabulary (evaluation gate vs classifier gate) and the full inventory, see
 [EVALUATION.md](EVALUATION.md).
 
+**Phase 11.1 (2026-12-14):** the paired A/B harness (`core.eval_ab`,
+preset `sage`) now measures a candidate against a control with a
+per-question bootstrap CI. Gate 8 remains the absolute shipping gate until
+evaluation gate 9 replaces it for answer/assembly changes in Phase 11.4;
+use the paired harness now to see whether a difference is larger than
+run variance.
+
 **Signal-quality fix (Phase 8):** the live judge's context truncation
 (`EVAL_SAGE_CONTEXT_CHARS`) was raised 8000 → 60000. Contexts are ~35k chars
 chronological-ascending with evidence last; the 8k prefix showed the judge
@@ -432,6 +452,14 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   - Verdicts snapshot to `app_settings.sage_eval_latest`, rendered on the
     Eval Sets page. Eval rows never enter the rolling `sage_evaluations`
     baseline.
+- **Paired A/B harness (Phase 11.1)**: `core.eval_ab` runs two
+  configurations on the same questions and reports a per-question paired
+  delta with a bootstrap 95% CI. `--preset sage` drives the three arms
+  above (with optional `--overrides-a/--overrides-b` settings JSON);
+  `--preset fts` drives retrieval, scored by the 10.4 metrics. Snapshot:
+  `app_settings.eval_ab_latest`. Validate the instrument with
+  `--preset selfcheck`. Not yet the shipping rule — evaluation gate 8
+  remains in force until Phase 11.4.
 - **Citation-support evaluation gate (Phase 10.3, PASSED 2026-12-11)**:
   `python eval_citation_support.py` — 18 questions (8 macro + 10
   entity/number), extracts each reply's atomic factual claims with their

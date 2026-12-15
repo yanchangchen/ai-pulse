@@ -519,15 +519,22 @@ Sage's Tier-1 article evidence is retrieved by `hybrid_search()`:
 
 - **Sparse leg:** `match_articles` Postgres FTS RPC (Phase 2.3), ranked by
   `ts_rank`. Pure matches only — no newest-first window fallback inside a
-  fusion leg (`SupabaseManager.match_articles_fts`). **⚠️ 10.4 finding:
-  effectively inert for natural-language questions.** The RPC uses
-  `websearch_to_tsquery('english', query)`, which ANDs every content word, so
-  a full question matches zero articles (no article contains every word of
-  the question). Short keyword queries work; full questions don't. The 10.4
-  eval measured 71/75 questions running dense-only — the runtime "hybrid" is
-  effectively dense-only, and the Phase 5 gate's dense↔hybrid Δ0.00 was
-  identity, not agreement. Reworking the FTS query construction is the #1
-  retrieval priority for Phase 11 (a ranking change with its own gate loop).
+  fusion leg (`SupabaseManager.match_articles_fts`). **10.4 finding:** the
+  RPC receives `websearch_to_tsquery('english', query)`, which ANDs every
+  content word, so a full question matched zero articles (71/75 questions
+  ran dense-only; the Phase 5 dense↔hybrid Δ0.00 was identity). **Phase
+  11.1 (2026-12-14)** made query construction configurable:
+  `retrieval_fts_query_mode` = `and` (default, legacy) / `or` (OR of
+  content terms; `websearch_to_tsquery` understands the `or` operator, so
+  no migration) / `cascade` (AND first; OR fallback when the strict query
+  returns fewer than `retrieval_fts_cascade_min` rows).
+  `retrieval_fts_min_coverage` filters OR rows by distinct-term overlap in
+  title+summary and stable-sorts by coverage (a cheap IDF surrogate).
+  Probe: AND empty for 84/88 questions; cascade fired on 88/88. The
+  paired A/B (`core.eval_ab --preset fts`) found **no detectable
+  end-to-end difference** (article nDCG +0.032, 95% CI -0.017..+0.081),
+  so the default stays `and` until evaluation gate 9's shipping rule
+  lands.
 - **Dense leg (5.1):** the question is embedded through the gateway's
   EMBEDDING route (Cloudflare BGE, 768 dims) and looked up via
   `match_article_embeddings` v2, which joins article metadata and applies

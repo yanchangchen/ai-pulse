@@ -239,8 +239,8 @@ PROGRAMS = [
             {
                 "number": "11",
                 "title": "Measurement you can trust",
-                "status": STATUS_PLANNED,
-                "headline": "Quality claims with confidence intervals, not lucky scores.",
+                "status": STATUS_IN_PROGRESS,
+                "headline": "Confidence intervals, not lucky scores.",
                 "user_value": (
                     "Shipping decisions become statistically defensible: "
                     "old and new versions are compared side by side, repeated, "
@@ -249,6 +249,16 @@ PROGRAMS = [
                     "counted."
                 ),
                 "proof": "Two identical runs stay flat, a deliberately weakened version is caught, and the AI judge agrees with human ratings.",
+                "milestones": [
+                    ("11.1", "Paired A/B harness", STATUS_SHIPPED,
+                     "Config A vs B on the same questions, repeated and paired, with a bootstrap confidence interval. Its self-check passed: identical runs stayed flat (3.5% false positives) and a 5% injected decline was caught 20/20 times."),
+                    ("11.2", "Human-calibrated judging", STATUS_PLANNED,
+                     "50-100 reader-scored answers compared with the AI judge, so quality scores are anchored to a human standard."),
+                    ("11.3", "Citation and answerability metrics", STATUS_PLANNED,
+                     "Citation precision and recall, link validity, and correct refusals when a question has no answer in the archive."),
+                    ("11.4", "One shipping rule", STATUS_PLANNED,
+                     "Paired confidence intervals replace the absolute score gate for answer and assembly changes."),
+                ],
             },
             {
                 "number": "12",
@@ -313,10 +323,12 @@ NOW_NEXT_LATER = [
         "icon": "📐",
         "title": "Phase 11 — measurement you can trust",
         "body": (
-            "Replace coincidental scores with paired A/B comparisons, repeated "
-            "runs, and human-calibrated judging. First priority: re-enable the "
-            "FTS sparse leg the 10.4 eval found inert for natural-language "
-            "questions, so hybrid search truly runs on two engines."
+            "The paired A/B harness is live and its self-check passed: "
+            "identical runs stay flat and a 5% injected decline is caught. "
+            "It also re-enabled the FTS sparse leg on 88/88 questions, but "
+            "honestly found no detectable end-to-end gain, so the default "
+            "stays conservative. Next: human-calibrated judging, "
+            "citation/answerability metrics, then one shipping rule."
         ),
     },
     {

@@ -122,66 +122,71 @@ def _summarize(per_question: List[Dict], arm: str) -> Dict:
     }
 
 
-def run_sage_eval(path: Optional[Path] = None, quiet: bool = False, arm: str = "tier3") -> Dict:
-    """Run one arm of the macro-faithfulness eval; returns a summary dict.
+def run_sage_question(
+    q: Dict,
+    arm: str = "tier3",
+    manager=None,
+    judge=None,
+    settings_overrides: Optional[Dict] = None,
+) -> Dict:
+    """Answer + judge ONE question for one arm; return its per-question row.
 
-    ``arm``: "legacy" (kill-switch override) or "tier3" (live defaults).
-    Full Archive bounds and live max_chars/limit — matches the UI call site.
+    Extracted from ``run_sage_eval`` so the Phase 11.1 paired A/B harness can
+    drive Sage arms one question at a time without duplicating assembly or
+    judge semantics.  ``settings_overrides`` is merged over
+    ``_SAGE_DEFAULTS`` for BOTH context assembly and the chat call (the
+    ``legacy`` arm additionally forces ``sage_tier3_enabled=False``); it is
+    the hook a future prompt/config candidate uses as the B arm.
+
+    Failures are recorded as ``failure`` with ``score=None`` — never a
+    fabricated zero (infra errors are excluded rows, not quality verdicts).
     """
-    from core.evaluator import GatewayJudgeLLM, _gateway_has_providers, judge_sage_answer
+    from core.evaluator import GatewayJudgeLLM, judge_sage_answer
     from core.sage_agent import build_wiki_context, chat_with_sage
     from core.sage_pipeline import chat_with_sage_deep
-    from core.supabase_client import get_supabase_manager
 
-    questions = load_questions(path)
-    if not questions:
-        return {"ran": False, "reason": "no_questions"}
-    manager = get_supabase_manager()
-    if not manager or not manager.is_available():
-        return {"ran": False, "reason": "supabase_unavailable"}
-    if not _gateway_has_providers():
-        return {"ran": False, "reason": "no_gateway_providers"}
-
-    judge = GatewayJudgeLLM(label="sage_macro_eval")
-    per_question: List[Dict] = []
-
-    for q in questions:
-        question = q.get("question", "")
-        expected = q.get("expected_months", [])
-        row: Dict = {
-            "id": q.get("id"),
-            "question": question,
-            "score": None,
-            "unsupported_claims": None,
-            "failure": None,
-            "context_chars": 0,
-            "covered_months": [],
-            "tier3_block_count": 0,
-            "expected_month_hits": 0,
-            "expected_months": len(expected),
-            "latency_ms": None,
-        }
-        ctx: Dict = {}
-        t0 = time.perf_counter()
+    question = q.get("question", "")
+    expected = q.get("expected_months", []) or []
+    row: Dict = {
+        "id": q.get("id"),
+        "question": question,
+        "stratum": q.get("stratum", ""),
+        "score": None,
+        "unsupported_claims": None,
+        "failure": None,
+        "context_chars": 0,
+        "covered_months": [],
+        "tier3_block_count": 0,
+        "expected_month_hits": 0,
+        "expected_months": len(expected),
+        "latency_ms": None,
+    }
+    ctx: Dict = {}
+    t0 = time.perf_counter()
+    try:
+        overrides = dict(settings_overrides or {})
+        if arm == "legacy":
+            overrides["sage_tier3_enabled"] = False
+        settings_patch = None
+        if overrides:
+            from config.settings import _SAGE_DEFAULTS
+            settings_patch = patch(
+                "config.settings.get_sage_settings",
+                return_value={**_SAGE_DEFAULTS, **overrides},
+            )
+            settings_patch.start()
         try:
             # Raise the judge's context window for BOTH arms symmetrically.
             with patch("core.evaluator.EVAL_SAGE_CONTEXT_CHARS", JUDGE_CONTEXT_CHARS):
-                if arm == "legacy":
-                    from config.settings import _SAGE_DEFAULTS
-                    with patch(
-                        "config.settings.get_sage_settings",
-                        return_value={**_SAGE_DEFAULTS, "sage_tier3_enabled": False},
-                    ):
-                        ctx = build_wiki_context(manager, question, history={})
-                        result = chat_with_sage([{"role": "user", "content": question}], ctx)
-                elif arm == "deep":
-                    ctx = build_wiki_context(manager, question, history={})
+                ctx = build_wiki_context(manager, question, history={})
+                if arm == "deep":
                     result = chat_with_sage_deep(
                         [{"role": "user", "content": question}], ctx, supabase=manager,
                     )
                 else:
-                    ctx = build_wiki_context(manager, question, history={})
-                    result = chat_with_sage([{"role": "user", "content": question}], ctx)
+                    result = chat_with_sage(
+                        [{"role": "user", "content": question}], ctx,
+                    )
 
                 # Deep mode rebuilds the evidence section from sub-queries —
                 # judge against the context the answer actually saw.
@@ -204,15 +209,55 @@ def run_sage_eval(path: Optional[Path] = None, quiet: bool = False, arm: str = "
                 if prov.get("method") != "llm":
                     row["failure"] = "chat_failed"
                 else:
+                    judge = judge or GatewayJudgeLLM(label="sage_macro_eval")
                     score, claims, failure = judge_sage_answer(
                         judge, question, answer, judge_context
                     )
                     row["score"] = score
                     row["unsupported_claims"] = claims
                     row["failure"] = failure
-        except Exception as e:
-            row["failure"] = f"error: {str(e)[:200]}"
-        per_question.append(row)
+        finally:
+            if settings_patch is not None:
+                settings_patch.stop()
+    except Exception as e:
+        row["failure"] = f"error: {str(e)[:200]}"
+    return row
+
+
+def run_sage_eval(
+    path: Optional[Path] = None,
+    quiet: bool = False,
+    arm: str = "tier3",
+    settings_overrides: Optional[Dict] = None,
+) -> Dict:
+    """Run one arm of the macro-faithfulness eval; returns a summary dict.
+
+    ``arm``: "legacy" (kill-switch override), "tier3" (live defaults), or
+    "deep" (deep-research pipeline).  ``settings_overrides`` optionally pins
+    a candidate configuration for both arms of a Phase 11.1 A/B run.
+    Full Archive bounds and live max_chars/limit — matches the UI call site.
+    """
+    from core.evaluator import GatewayJudgeLLM, _gateway_has_providers
+    from core.supabase_client import get_supabase_manager
+
+    questions = load_questions(path)
+    if not questions:
+        return {"ran": False, "reason": "no_questions"}
+    manager = get_supabase_manager()
+    if not manager or not manager.is_available():
+        return {"ran": False, "reason": "supabase_unavailable"}
+    if not _gateway_has_providers():
+        return {"ran": False, "reason": "no_gateway_providers"}
+
+    judge = GatewayJudgeLLM(label="sage_macro_eval")
+    per_question: List[Dict] = []
+    for q in questions:
+        per_question.append(
+            run_sage_question(
+                q, arm=arm, manager=manager, judge=judge,
+                settings_overrides=settings_overrides,
+            )
+        )
 
     summary = _summarize(per_question, arm)
 

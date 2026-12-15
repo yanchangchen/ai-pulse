@@ -1002,6 +1002,84 @@ shipped / Now → Phase 11.
 
 ---
 
+## Phase 11.1 — Paired A/B harness *(closed 2026-12-14)*
+
+**Objective:** make every gate able to separate a real change from run
+variance, and stop treating a pointwise absolute score as an oracle.
+
+**What shipped**
+
+- `core/eval_ab.py` (new): config A vs B on the same question set, R
+  replicates each, paired per question. Replicates are averaged within
+  `(question, arm)`; the mean paired difference gets a percentile
+  bootstrap 95% CI over **questions** (2000 resamples, deterministic
+  seed); win/tie/loss rates and a per-question table are reported.
+  Failures are excluded rows, never zeros. Arm order alternates by
+  replicate (cheap insurance against cache/rate-limit order effects).
+- Presets: `fts` (runtime `hybrid_search`, scored by the 10.4 eval's
+  article/passage metrics; deterministic, one seed) and `sage`
+  (`tier3`/`legacy`/`deep` with `get_sage_settings` overrides; three seeds
+  — the gateway exposes no seed parameter, so repeats measure sampling
+  noise). Both snapshot to `app_settings.eval_ab_latest` with the arm
+  settings and sparse-leg diagnostics.
+- `core/sage_eval.py`: extracted `run_sage_question()` (answer + judge one
+  question) from `run_sage_eval()` so the harness can drive Sage arms
+  without duplicating assembly or judge semantics; added
+  `settings_overrides` plumbing.
+- FTS query construction (`core/retrieval.py`, `config/settings.py`):
+  `retrieval_fts_query_mode` = `and` (legacy) / `or` (OR-of-lexemes built
+  client-side; `websearch_to_tsquery` understands the `or` operator) /
+  `cascade` (AND first, OR fallback when the strict query returns fewer
+  than `retrieval_fts_cascade_min` rows). `retrieval_fts_min_coverage`
+  filters OR rows by distinct-term overlap in title+summary and
+  **stable-sorts by coverage** as a cheap IDF surrogate (ts_rank rewards
+  frequency, so a row matching only `model`/`company` can outrank one
+  matching several distinctive terms).
+
+**Instrument gate — PASSED**
+
+- Baseline for the simulation: recorded 10.4 hybrid-arm per-question
+  article recall (75 answerable questions, mean 0.662).
+- A/A false positives: **7/200 = 3.5%** (< 10%). A/A uses 200 trials, not
+  20: with a true 5% rate, Binomial(20, 0.05) lands at >=2 positives 26%
+  of the time, so a 20-trial rate cannot test a 10% bound.
+- Injected 5% relative degradation: detected **20/20 = 100%** (>= 80%),
+  direction-correct (significant regression).
+
+**Applied — FTS sparse-leg A/B (10.4 set, 88 questions)**
+
+- Probe before the change: the AND query returned **0 rows for 84/88**
+  questions (mean 0.1); the OR query returned 50 candidates for **88/88**.
+  This is the cleanest confirmation of the 10.4 "inert leg" finding.
+- Candidate `cascade` + `min_coverage=2` vs legacy `and`:
+
+  | Metric | A (`and`) | B (`cascade`) | Delta | 95% CI | Verdict |
+  |---|---|---|---|---|---|
+  | article Recall@10 | 0.662 | 0.698 | +0.036 | -0.030..+0.105 | no detectable difference |
+  | article nDCG@10 | 0.566 | 0.598 | +0.032 | -0.017..+0.081 | no detectable difference |
+  | attached-passage Recall@10 | 0.370 | 0.378 | +0.008 | -0.055..+0.078 | no detectable difference |
+
+  Diagnostics: hybrid provenance **4/88 -> 88/88** questions; mean sparse
+  hits per top-10 **0.45 -> 10.0**. Coverage 3 and sparse-candidate 15
+  were slightly worse than coverage 2 / 50 candidates.
+- **Decision: default stays `and`.** The point estimates are positive on
+  all three metrics and no metric shows a significant regression, but
+  Phase 11's premise is that a null paired result is not evidence of
+  improvement. Flipping a default on it would repeat the pre-11 habit the
+  harness exists to stop. The candidate is live behind
+  `retrieval_fts_query_mode` for the evaluation-gate-9 shipping rule; next
+  candidates are content-text FTS, an IDF-aware sparse ranker, and RRF
+  re-tuning.
+
+**Files:** core/eval_ab.py (new), core/sage_eval.py (`run_sage_question`
++ overrides), core/retrieval.py (FTS modes, coverage filter/sort),
+config/settings.py (three settings), tests/test_eval_ab.py (new, 16),
+tests/test_retrieval.py (+11), tests/test_sage_eval.py (+1); docs
+EVALUATION/ROADMAP_V2/SAGE/ARCHITECTURE/CONFIGURATION updated; product
+roadmap Phase 11 11.1 shipped, Now → 11.2.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

@@ -512,6 +512,20 @@ _RETRIEVAL_DEFAULTS = {
     # Candidate pool size per leg before fusion.
     "retrieval_dense_candidates": 50,
     "retrieval_sparse_candidates": 50,
+    # Phase 11.1 — FTS query construction.  ``and`` is the legacy behaviour:
+    # ``websearch_to_tsquery`` ANDs every content word, so natural-language
+    # questions match zero articles (the 10.4 eval's headline finding).
+    # ``or`` builds an OR-of-lexemes query (recall-first); ``cascade`` runs
+    # the AND query first and falls back to OR only when it returns fewer
+    # than ``retrieval_fts_cascade_min`` rows — precision when keywords
+    # work, recall when they don't.  The paired A/B harness
+    # (core.eval_ab --preset fts) gates any default change.
+    "retrieval_fts_query_mode": "and",
+    "retrieval_fts_cascade_min": 5,
+    # Applied to OR results only: keep rows whose title+summary contain at
+    # least N distinct question terms.  0 disables the filter.  The A/B
+    # harness gates any non-zero default.
+    "retrieval_fts_min_coverage": 0,
     # Phase 10.3 — passage evidence (strictly additive): after hybrid
     # ranking, best_chunks_for_articles attaches each returned article's
     # best-matching passage (scoped exact scan, article_id index). Ranking

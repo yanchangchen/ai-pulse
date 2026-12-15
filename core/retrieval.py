@@ -41,6 +41,84 @@ from typing import Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+# Phase 11.1 — FTS query construction helpers.
+# ``websearch_to_tsquery`` ANDs unquoted terms, which is why the old sparse
+# leg was inert for natural-language questions (10.4 finding).  These helpers
+# build an OR-of-lexemes query *client-side*, so no SQL migration is needed:
+# ``websearch_to_tsquery`` already understands the ``or`` operator between
+# quoted terms.
+_FTS_FILLER = {
+    # Question/filler words Postgres's english stoplist does not drop and
+    # that add only noise to an OR query.
+    "latest", "recent", "recently", "news", "update", "updates",
+    "announce", "announced", "announcement", "announcements",
+    "tell", "describe", "explain", "summarize", "summarise",
+    "according", "reported", "reports",
+    "whom", "whose",
+}
+_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+#-]*")
+_FTS_MAX_TERMS = 32
+
+
+def fts_terms(query: str) -> List[str]:
+    """Content tokens for an OR query: deduped, filler-free, capped."""
+    terms: List[str] = []
+    seen = set()
+    for raw in _FTS_TOKEN_RE.findall(query or ""):
+        tok = raw.strip(".-").lower()
+        if len(tok) < 2 or tok in _FTS_FILLER or tok in seen:
+            continue
+        seen.add(tok)
+        terms.append(tok)
+        if len(terms) >= _FTS_MAX_TERMS:
+            break
+    return terms
+
+
+def build_fts_or_query(query: str) -> str:
+    """``"gemini" or "reasoning" or ...`` for recall-first sparse retrieval.
+
+    Returns ``""`` when the question has no usable content token — callers
+    keep the raw query in that case (an all-stopword query matches nothing
+    either way).
+    """
+    terms = fts_terms(query)
+    return " or ".join(f'"{t}"' for t in terms)
+
+
+def _fts_coverage(row: Dict, terms: List[str]) -> int:
+    """How many query terms appear (as substrings) in title+summary.
+
+    A deliberately cheap proxy for "this row is actually about the
+    question": OR retrieval guarantees at least one term, but an article
+    sharing only ``model`` or ``company`` is noise in the fused top-k.
+    Substring matching also catches simple inflections (release/released).
+    """
+    hay = f"{row.get('title', '')} {row.get('summary', '')}".lower()
+    return sum(1 for t in terms if t and t in hay)
+
+
+def _filter_or_rows(rows: List[Dict], terms: List[str], min_coverage: int) -> List[Dict]:
+    """Keep OR rows matching at least ``min_coverage`` distinct terms.
+
+    ``min_coverage`` is capped at ``len(terms)``; single-term questions
+    pass through unfiltered (there is nothing to cover).  A filter that
+    empties the leg is acceptable — the dense leg still carries the query.
+    """
+    if not rows or min_coverage <= 0 or not terms:
+        return rows
+    if len(terms) <= 1:
+        return rows
+    threshold = max(1, min(int(min_coverage), len(terms)))
+    kept = [r for r in rows if _fts_coverage(r, terms) >= threshold]
+    # Coverage is a cheap IDF surrogate: ts_rank rewards term frequency, so
+    # a row matching only ``model``/``company`` can outrank a row matching
+    # several distinctive terms.  Stable sort keeps ts_rank order within
+    # equal coverage.  This feeds RRF better sparse ranks, not just a filter.
+    kept.sort(key=lambda r: -_fts_coverage(r, terms))
+    return kept
+
+
 _MONTHS = {
     "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
     "july": 7, "august": 8, "september": 9, "october": 10, "november": 11,
@@ -234,6 +312,76 @@ def _attach_passages(entries: List[Dict], supabase, query_vector: List[float]) -
                     entry[key] = row[key]
 
 
+def _sparse_leg(
+    supabase,
+    query: str,
+    settings: Dict,
+    theme_filter: Optional[str],
+    date_from: Optional[str],
+    date_to: Optional[str],
+    source_filter: Optional[str],
+) -> List[Dict]:
+    """Run the FTS leg under the configured query-construction mode.
+
+    Phase 11.1 (``retrieval_fts_query_mode``):
+      * ``and``      — legacy: the raw question goes to
+        ``websearch_to_tsquery`` (ANDs every content word).
+      * ``or``       — recall-first OR-of-lexemes query.
+      * ``cascade``  — AND first; if it returns fewer than
+        ``retrieval_fts_cascade_min`` rows, append unseen OR results.
+        Merged order keeps AND matches ahead of OR-only matches, so RRF
+        ranks precision hits first while still giving the dense leg
+        sparse partners when the strict query found nothing.
+
+    Every call is independently guarded: an RPC failure degrades to an
+    empty list for that call, never raises into the fusion pipeline.
+    """
+    limit = int(settings.get("retrieval_sparse_candidates", 50))
+    mode = str(settings.get("retrieval_fts_query_mode", "and")).lower()
+
+    def call(text: str) -> List[Dict]:
+        try:
+            rows = supabase.match_articles_fts(
+                text,
+                theme_filter=theme_filter,
+                date_from=date_from,
+                date_to=date_to,
+                source_filter=source_filter,
+                result_limit=limit,
+            )
+        except Exception as e:  # noqa: BLE001 — a leg never breaks fusion
+            logger.warning("Sparse retrieval leg failed: %s", e)
+            return []
+        return rows if isinstance(rows, list) else []
+
+    terms = fts_terms(query)
+    min_coverage = int(settings.get("retrieval_fts_min_coverage", 0))
+    if mode == "or":
+        or_rows = _filter_or_rows(
+            call(build_fts_or_query(query) or query), terms, min_coverage,
+        )
+        return or_rows[:limit]
+    if mode == "cascade":
+        primary = call(query)
+        threshold = int(settings.get("retrieval_fts_cascade_min", 5))
+        if len(primary) >= threshold:
+            return primary[:limit]
+        or_query = build_fts_or_query(query)
+        if not or_query or or_query == query:
+            return primary[:limit]
+        merged = list(primary)
+        seen = {str(r.get("id") or r.get("article_id") or "") for r in merged}
+        for row in _filter_or_rows(call(or_query), terms, min_coverage):
+            aid = str(row.get("id") or row.get("article_id") or "")
+            if aid and aid not in seen:
+                seen.add(aid)
+                merged.append(row)
+                if len(merged) >= limit:
+                    break
+        return merged[:limit]
+    return call(query)[:limit]
+
+
 def hybrid_search(
     query: str,
     supabase=None,
@@ -272,20 +420,11 @@ def hybrid_search(
 
     # Sparse leg: FTS matches only (no newest-first window fallback here —
     # that belongs to Sage's outer fallback, not to a fusion leg).
-    sparse: List[Dict] = []
-    try:
-        sparse = supabase.match_articles_fts(
-            query,
-            theme_filter=theme_filter,
-            date_from=eff_from,
-            date_to=eff_to,
-            source_filter=source_filter,
-            result_limit=int(settings.get("retrieval_sparse_candidates", 50)),
-        ) or []
-    except Exception as e:
-        logger.warning("Sparse retrieval leg failed: %s", e)
-    if not isinstance(sparse, list):
-        sparse = []
+    sparse = _sparse_leg(
+        supabase, query, settings,
+        theme_filter=theme_filter, date_from=eff_from, date_to=eff_to,
+        source_filter=source_filter,
+    )
 
     # Dense leg: embed the question, then ANN top-k with post-filtered bounds.
     # Phase 10.3 keeps this leg byte-identical — passages are ATTACHED after

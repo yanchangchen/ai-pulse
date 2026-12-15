@@ -43,11 +43,11 @@ def test_counts_and_current_focus():
     counts = phase_counts()
     assert sum(counts.values()) == 16
     assert counts[STATUS_SHIPPED] == 11
-    assert counts[STATUS_IN_PROGRESS] == 0
-    assert counts[STATUS_PLANNED] == 5
+    assert counts[STATUS_IN_PROGRESS] == 1
+    assert counts[STATUS_PLANNED] == 4
     current = current_phase()
-    # Phase 10 complete; nothing in progress yet — Phase 11 is the Now lane.
-    assert current is None
+    # Phase 11 is in progress (11.1 shipped, 11.2-11.4 open).
+    assert current is not None and current["number"] == "11"
 
 
 def test_now_next_later_has_three_lanes():

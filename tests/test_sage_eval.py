@@ -162,6 +162,32 @@ def test_legacy_arm_applies_kill_switch_override(tmp_path):
     assert seen[2:] == [True, True]
 
 
+def test_settings_overrides_reach_assembly_and_chat(tmp_path):
+    p = _two_question_set(tmp_path)
+    seen = []
+
+    def _capture_build(*args, **kwargs):
+        from config.settings import get_sage_settings
+        seen.append(get_sage_settings().get("sage_ab_probe"))
+        return _ctx()
+
+    def _capture_chat(*args, **kwargs):
+        from config.settings import get_sage_settings
+        seen.append(get_sage_settings().get("sage_ab_probe"))
+        return _chat_ok()
+
+    manager = _available_manager()
+    with patch("core.supabase_client.get_supabase_manager", return_value=manager), \
+         patch("core.evaluator._gateway_has_providers", return_value=True), \
+         patch("core.evaluator.GatewayJudgeLLM"), \
+         patch("core.sage_agent.build_wiki_context", side_effect=_capture_build), \
+         patch("core.sage_agent.chat_with_sage", side_effect=_capture_chat), \
+         patch("core.evaluator.judge_sage_answer", return_value=(0.9, [], None)):
+        run_sage_eval(p, quiet=True, arm="tier3",
+                      settings_overrides={"sage_ab_probe": "candidate"})
+    assert seen == ["candidate", "candidate"] * 2
+
+
 def test_judge_context_window_raised_symmetrically(tmp_path):
     p = _two_question_set(tmp_path)
     seen = []

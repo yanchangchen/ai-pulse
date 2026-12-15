@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 next.** Headline 10.4 finding: the FTS sparse leg is inert for natural-language questions (`websearch_to_tsquery` ANDs every content word) — the runtime "hybrid" is effectively dense-only; fixing it is the #1 retrieval priority for Phase 11.
+**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 in progress: 11.1 closed 2026-12-14** (paired A/B harness passed A/A 3.5% + 100% injected-degradation detection; the FTS sparse-leg A/B re-enabled the leg on 88/88 questions but recorded no detectable end-to-end difference, so the default stays `and`). **11.2-11.4 next.** Headline 10.4 finding: the FTS sparse leg was inert for natural-language questions (`websearch_to_tsquery` ANDs every content word); 11.1 implemented the `or`/`cascade` construction and gated it.
 **Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
@@ -240,11 +240,37 @@ All four steps pass, plus one end-to-end smoke: ask five multi-month questions, 
 
 **Why now:** Phase 12–14 will change prompts, assembly, ranking, and delivery. Without a valid gate, the project cannot honestly claim any of them worked.
 
+> **11.1 CLOSED (2026-12-14).** `core/eval_ab.py` ships the paired harness:
+> config A vs B on the same set, replicates averaged within
+> `(question, arm)`, per-question deltas, percentile bootstrap 95% CI over
+> questions (2000 iterations), win/tie/loss rates, and a per-question
+> table; snapshots to `app_settings.eval_ab_latest` (runs) and
+> `eval_ab_selfcheck_latest` (instrument validation). Presets: `fts`
+> (runtime retrieval; deterministic) and `sage` (`tier3`/`legacy`/`deep`
+> with settings overrides; 3 seeds). **Instrument gate PASSED:** on the
+> recorded 10.4 score spread (75 questions, mean 0.662), A/A false
+> positives **7/200 = 3.5%** (<10%; 200 trials because 20 cannot test a
+> 10% bound) and a 5% injected degradation was detected **20/20 = 100%**
+> (>=80%). **Applied to the #1 retrieval item:** `retrieval_fts_query_mode`
+> now supports `or` and `cascade` (AND first, OR fallback when the strict
+> query returns <5 rows), with a coverage-sorted OR filter
+> (`retrieval_fts_min_coverage`) that uses multi-term overlap as a cheap
+> IDF surrogate. On the 88-question 10.4 set, hybrid provenance rose
+> **4/88 -> 88/88** questions and mean sparse hits per top-10 rose
+> **0.45 -> 10.0**; end-to-end article Recall **0.662 -> 0.698**
+> (delta +0.036, 95% CI -0.030..+0.105), article nDCG **0.566 -> 0.598**
+> (-0.017..+0.081), attached-passage Recall **0.370 -> 0.378**
+> (-0.055..+0.078). Verdict: **no detectable difference** -> the default
+> stays `and` (do not flip a default on a null result); the candidate is
+> available behind the setting for the gate-9 shipping rule. Next sparse
+> candidates: content-text FTS, IDF-aware ranking, RRF re-tuning. Full
+> notes: [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+
 ### Deliverables
 
 | Step | Deliverable | Achieves | Step gate |
 |---|---|---|---|
-| **11.1** | Paired A/B harness: `core/eval_ab.py` runs config A and config B on the same question set, 3 seeds each, paired per question; reports mean difference, bootstrap 95% CI, win rate, and a per-question table; snapshots to `app_settings` | Gates that separate signal from noise; no more 0.887–1.000 ambiguity | A/A run shows no significant difference (false-positive rate <10%); an injected 5% degradation is detected in ≥80% of 20 trials |
+| **11.1** | Paired A/B harness: `core/eval_ab.py` runs config A and config B on the same question set, 3 seeds each, paired per question; reports mean difference, bootstrap 95% CI, win rate, and a per-question table; snapshots to `app_settings` | Gates that separate signal from noise; no more 0.887–1.000 ambiguity | A/A run shows no significant difference (false-positive rate <10%); an injected 5% degradation is detected in ≥80% of 20 trials. **DONE 2026-12-14: 3.5% / 100%.** |
 | **11.2** | Human calibration set: 50–100 answers scored by the reader on a 5-point rubric (support, specificity, citation validity, usefulness); git-tracked in `eval_sets/human_calibration.json`; judge model + prompt version pinned; Cohen's κ / Spearman against the judge | Evidence the judge is a valid proxy; detects judge drift when the model or prompt changes | κ ≥0.6 (substantial) or Spearman ≥0.7; if below, revise the rubric/prompt before trusting any gate |
 | **11.3** | Citation and answerability metrics: citation precision (does the cited passage support the claim?), citation recall (do claims that need support have citations?), link validity, refusal correctness on the unanswerable subset | Measures truth-support, not just context-faithfulness; catches confident answers to unanswerable questions | Citation precision ≥0.9; refusal accuracy ≥0.8 |
 | **11.4** | Gate integration: evaluation gate 9 (`--eval-gate9`; legacy `--gate9`) replaces absolute evaluation gate 8 for answer/assembly changes; page 7 shows CI bands, per-question deltas, and calibration status; shipping rule documented in `docs/SAGE.md` | One shipping rule that a future contributor can read and apply | Every Phase 12–14 change uses the paired gate; rule documented; old evaluation gate 8 retained for historical comparison only |
@@ -465,8 +491,8 @@ A phase is done when:
 ## 15. Immediate next actions (Phase 11)
 
 1. **Phase 10 done (2026-12-11):** evidence depth complete — full-text archive, passage library, passage citations, and the 88-question passage eval. Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
-2. **#1 retrieval fix — re-enable the sparse leg (Phase 11):** `match_articles` uses `websearch_to_tsquery('english', query)`, which ANDs every content word, so natural-language questions match zero articles and the runtime "hybrid" is effectively dense-only (10.4 headline finding). Rework the FTS query construction (e.g. OR/`websearch` operators, stopword/question-word stripping, or a keyword-extraction step) and re-gate (Phase 5 retrieval gate + evaluation gate 8 + 10.4 baseline). This should lift hybrid article/passage recall materially.
-3. **Measurement validity (Phase 11):** paired A/B comparisons with repeated runs and confidence intervals; human-calibrated judging; count unanswerable questions; the 10.4 regression guards (baseline ± 0.02) are the interim defence. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
+2. **#1 retrieval fix — sparse leg (Phase 11.1, done 2026-12-14):** `or` / `cascade` query construction and the coverage-sorted OR filter are implemented behind `retrieval_fts_query_mode` (default `and`). The leg now fires on 88/88 questions, but the paired A/B found **no detectable end-to-end difference**; do not flip the default on a null result. Next candidates: content-text FTS, IDF-aware ranking, RRF re-tuning — each gated by `core.eval_ab --preset fts`.
+3. **Measurement validity (Phase 11):** 11.1 is closed (paired harness + instrument gate). Remaining: 11.2 human calibration (50–100 answers, κ/Spearman), 11.3 citation precision/recall + refusal correctness, 11.4 evaluation gate 9 + page-7 CI bands + shipping rule. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
 4. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
 5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 

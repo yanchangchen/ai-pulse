@@ -25,7 +25,9 @@ This document outlines key operational constraints and testing workflows for AI 
 | **Theme Classifier & TF-IDF** | `python -m pytest tests/test_classifier.py tests/test_tfidf_classifier.py` | ~0.3s |
 | **Summariser & Synthesis** | `python -m pytest tests/test_summariser.py` | ~0.3s |
 | **Ranking Refinements (Phase 4.6)** | `python -m pytest tests/test_ranking_refinements.py` | ~1.5s |
-| **Hybrid Retrieval (Phase 5)** | `python -m pytest tests/test_retrieval.py` | ~0.3s |
+| **Hybrid Retrieval (Phase 5) + FTS query modes (11.1)** | `python -m pytest tests/test_retrieval.py` | ~0.3s |
+| **Paired A/B harness (Phase 11.1)** | `python -m pytest tests/test_eval_ab.py` | ~0.2s |
+| **Sage eval / evaluation gates 6.2–8** | `python -m pytest tests/test_sage_eval.py` | ~0.1s |
 | **Fair Drain / Capacity / Map-Reduce (4.3–4.5)** | `python -m pytest tests/test_fair_drain.py tests/test_capacity.py tests/test_mapreduce.py` | ~1s |
 | **Full-text Extraction (Phase 10.1)** | `python -m pytest tests/test_content_extractor.py` | ~0.2s |
 | **Passage Chunking (Phase 10.2)** | `python -m pytest tests/test_chunker.py` | ~0.3s |

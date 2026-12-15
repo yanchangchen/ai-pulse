@@ -76,6 +76,7 @@ For contrast, these are the four **classifier gates** in `core/classifier.py`. T
 | 7 | **Content-extraction eval** | Full-text extraction yield, failure taxonomy, fetch latency, robots compliance | Manual | `python eval_content_extraction.py` | Printed / JSON report |
 | 8 | **Capacity eval** | Coverage and processed fraction under different article caps | Manual | `python eval_capacity_gate.py` | `scratch/eval_4_4_results.json` |
 | 9 | **Ranking eval** | Which articles are fed: source diversity, duplicates, age, overlap | Manual, deterministic | `python eval_ranking_gate.py` | `scratch/eval_4_6_results.json` |
+| 10 | **Paired A/B harness** | Mean paired difference between configs A and B, bootstrap 95% CI, win rate | Manual | `python -m core.eval_ab` | `app_settings.eval_ab_latest` / `eval_ab_selfcheck_latest` |
 
 ### 3.2 Run-quality judge suite (7 metrics)
 
@@ -110,6 +111,24 @@ Each answer is judged against **its own arm's** assembled context. Eval rows nev
 - **Capacity (4.4):** same-pool arms A/B/C (cap 12 vs cap 50 vs cap 50 + longer snippets); deterministic coverage judge.
 - **Ranking (4.6):** same-pool deterministic before/after; no LLM calls, because ranking changes *which* articles are fed, not capacity.
 
+### 3.8 Paired A/B harness (11.1, `core/eval_ab.py`)
+
+The instrument behind Phase 11's measurement-validity claim. A and B run on the **same question set**, with R replicates ("seeds") each; replicates are averaged within `(question, arm)` and the difference is taken **per question**. The reported interval is a percentile bootstrap over **questions** (paired resampling, 2000 iterations), so it speaks to generalising across the question population rather than run-to-run noise alone. Rows with a failed arm are **excluded**, never scored as zero.
+
+Two presets ship today:
+
+- `fts` — runtime retrieval, one FTS query mode vs another, scored by the 10.4 article/passage metrics. Deterministic, so the default is one seed.
+- `sage` — `tier3` / `legacy` / `deep` answer arms with optional `get_sage_settings` overrides, scored by the chat-time faithfulness judge. Three seeds by default; the gateway exposes no seed parameter, so repeats measure sampling noise rather than a fixed seed.
+
+The **self-check** is the 11.1 deliverable gate. It runs the production `analyze()` path on the recorded 10.4 score spread (or a seeded synthetic vector offline):
+
+- **A/A:** 200 null trials; the false-positive rate (CI excludes zero) must be **<10%**.
+- **Power:** 20 trials with an injected **5% relative degradation**; detection must be **≥80%**.
+
+A/A uses more trials than the power check because 20 trials cannot distinguish a true 5% rate from the 10% bound (Binomial(20, 0.05) yields ≥2 positives 26% of the time). The self-check is a gate on the **instrument**, not on a product change.
+
+**Shipping semantics (interim, until gate 9):** a paired run reports `b_improved`, `b_regressed`, or `no_detectable_difference`. A significant regression blocks. A significant improvement supports shipping. `no_detectable_difference` is not evidence of improvement — do not flip a default on it; Phase 11.4 writes the permanent rule.
+
 ---
 
 ## 4. Evaluation gates
@@ -130,7 +149,9 @@ Each answer is judged against **its own arm's** assembled context. Eval rows nev
 | **Chunk-quality gate** | 10.2 | chunk stats + backlog queries | chunk corpus vs design limits | no empty/over-cap chunks; storage projection ≤300MB/12mo; embedding backlog 0; idempotent re-embed | Supabase tables + phase notes |
 | **Citation-support gate** | 10.3 | `python eval_citation_support.py` | claims vs the exact evidence seen | human-checked support ≥0.9 | `citation_support_latest` |
 | **Passage retrieval gate** | 10.4 | `python -m core.retrieval_eval_10_4 --gate` | baseline ± regression guards; hybrid vs passage-scan | recorded baseline defended at ±0.02; aspirational Recall@10 ≥0.85, nDCG@10 ≥0.65 | `retrieval_eval_10_4_latest` |
-| **Evaluation gate 9** *(planned)* | 11.4 | `python -m core.sage_eval --eval-gate9` (planned; legacy `--gate9`) | paired A/B, 3 seeds, bootstrap 95% CI | A/A false-positive rate <10%; 5% injected degradation detected in ≥80% of 20 trials | `sage_eval_latest` (planned) |
+| **Paired A/B harness validation** | 11.1 | `python -m core.eval_ab --preset selfcheck` | same config A/A + injected 5% degradation (simulated on recorded scores) | A/A false-positive rate <10% (200 trials); degradation detected in ≥80% of 20 trials | `eval_ab_selfcheck_latest` |
+| **FTS sparse-leg A/B** | 11.1 (applied) | `python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'` | FTS `and` vs `cascade` + coverage sort on the 10.4 set | paired bootstrap 95% CI; recorded verdict (not a permanent gate) | `eval_ab_latest` |
+| **Evaluation gate 9** *(planned)* | 11.4 | `python -m core.sage_eval --eval-gate9` (planned; legacy `--gate9`) | paired A/B, 3 seeds, bootstrap 95% CI | no significant regression on paired CI; improvement only when CI excludes zero; harness itself validated by the 11.1 self-check | `sage_eval_latest` (planned) |
 
 ### 4.2 Recorded outcomes (for orientation, not a substitute for the docs)
 
@@ -146,6 +167,8 @@ Each answer is judged against **its own arm's** assembled context. Eval rows nev
 | Evaluation gate 8 | standing gate; last recorded macro mean **0.925–1.000** across Phases 8–10 |
 | Citation support | run 5 **48/50 = 96.0%** human-checked; run 6 (post-10.4 fixes) **47/50 = 94.0%** |
 | Passage retrieval | hybrid article Recall **0.662** / attached-passage **0.370**; passage-scan Recall **0.657** / nDCG **0.547**; baseline guarded at ±0.02 |
+| 11.1 harness self-check | **PASSED** (2026-12-14): A/A false positives **7/200 = 3.5%** (<10%); 5% degradation detected **20/20 = 100%** (≥80%) |
+| 11.1 FTS sparse-leg A/B | `and` → `cascade`+coverage: hybrid provenance **4/88 → 88/88** questions, sparse hits **0.45 → 10.0** per top-10; article Recall **0.662 → 0.698** (Δ +0.036, CI −0.030…+0.105), article nDCG **0.566 → 0.598** (Δ +0.032, CI −0.017…+0.081), attached-passage Recall **0.370 → 0.378** (Δ +0.008, CI −0.055…+0.078). Verdict: **no detectable difference** → default stays `and`; candidate available behind `retrieval_fts_query_mode` |
 
 ### 4.3 Gate mechanics (shared rules)
 
@@ -154,7 +177,9 @@ Each answer is judged against **its own arm's** assembled context. Eval rows nev
 3. **Eval isolation.** Evaluation rows never enter the rolling baseline that production guardrails read.
 4. **Snapshots are durable.** Verdicts persist to `app_settings` and render on Eval Sets; they survive local restarts and redeploys.
 5. **The judge is an instrument.** Changing the judge model or prompt is a product change: version it with the eval snapshot. The same-prompt variance observed in Phase 9 (0.887–1.000 against ε = 0.02) is why Phase 11 exists.
-6. **Document with the code.** Each closed gate updates this page, the focused doc, and the phase notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
+6. **Pair, then infer.** Paired runs average replicates within `(question, arm)`, difference per question, and bootstrap over questions — the question is the unit of generalisation. A failure is an excluded row, never a zero. `no_detectable_difference` is not a licence to ship a default flip.
+7. **Validate the instrument before trusting it.** The 11.1 self-check runs the same `analyze()` path as live changes: A/A must be quiet, an injected 5% degradation must be loud.
+8. **Document with the code.** Each closed gate updates this page, the focused doc, and the phase notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 
 ---
 
@@ -221,6 +246,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | `content_extraction_enabled` | True | RSS-summary-only evidence |
 | `chunking_enabled` / `chunk_embedding_enabled` | True | article-level vectors only |
 | `monthly_synthesis_enabled` | True | no Tier-3 rollup job |
+| `retrieval_fts_query_mode` | `and` | `or` / `cascade` are gated candidates; the setting is the switch |
 | `classification_mode` = `deterministic` | `hybrid` | skip classifier gate 3 (LLM) |
 
 ---
@@ -229,7 +255,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 
 | Phase | Instrument | Gate |
 |---|---|---|
-| **11.1** | Paired A/B harness (`core/eval_ab.py`): config A vs B, 3 seeds, per-question pairing, bootstrap 95% CI, win rate | A/A shows no significant difference (FPR <10%); 5% injected degradation caught in ≥80% of 20 trials |
+| ~~**11.1**~~ **done 2026-12-14** | Paired A/B harness (`core/eval_ab.py`): config A vs B, 3 seeds, per-question pairing, bootstrap 95% CI, win rate | **PASSED**: A/A FPR 3.5% (<10%); 5% injection caught 20/20 (≥80%) |
 | **11.2** | Human calibration set: 50–100 answers, 5-point rubric, git-tracked `eval_sets/human_calibration.json`, pinned judge model + prompt | Cohen's κ ≥0.6 or Spearman ≥0.7 vs the judge |
 | **11.3** | Citation precision/recall, link validity, refusal correctness on unanswerables | citation precision ≥0.9; refusal accuracy ≥0.8 |
 | **11.4** | Evaluation gate 9 integration; page 7 CI bands; shipping rule in [SAGE.md](SAGE.md) | every Phase 12–14 change uses the paired gate |
@@ -265,6 +291,8 @@ Per the sequencing contract, **evaluation gate 9 must replace absolute evaluatio
 | `app_settings.retrieval_eval_latest` | Latest hit-rate eval / Phase 5 gate |
 | `app_settings.retrieval_eval_10_4_latest` | Latest 88-question passage eval |
 | `app_settings.citation_support_latest` | Latest citation-support verdict |
+| `app_settings.eval_ab_latest` | Latest paired A/B run: arms, settings, per-question deltas, CI, win rate, sparse-leg diagnostics |
+| `app_settings.eval_ab_selfcheck_latest` | Latest A/A + injected-degradation validation of the harness |
 | `app_settings.sage_grounding_state` | Grounding-guard action audit (capped history) |
 | `quality_evaluations` / `sage_evaluations` | Per-run and per-reply judge rows |
 | `llm_calls` | Cost, latency, model, and provenance for every LLM call (including eval runs) |
@@ -281,6 +309,12 @@ python -m core.sage_eval --eval-gate8       # evaluation gate 8, standing regres
 python -m core.retrieval_eval --gate        # Phase 5 hybrid retrieval gate
 python -m core.retrieval_eval_10_4 --gate   # Phase 10.4 passage retrieval gate
 python eval_citation_support.py             # Phase 10.3 citation-support gate
+python -m core.eval_ab --preset selfcheck   # Phase 11.1 harness validation (A/A + power)
+
+# --- Paired A/B comparisons (Phase 11.1) ---
+python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'
+python -m core.eval_ab --preset fts --metric passage_recall
+python -m core.eval_ab --preset sage --arm-a tier3 --arm-b tier3 --seeds 3
 
 # --- Evaluations without a pass/fail gate ---
 python -m core.sage_eval --arm tier3        # one macro-eval arm
@@ -298,10 +332,10 @@ python eval_ranking_gate.py                 # deterministic ranking comparison
 
 These are known limits, recorded so no one mistakes a green gate for proven truth:
 
-1. **Variance exceeds epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. A pointwise judge cannot separate a small real regression from noise. Phase 11.1's paired harness is the fix.
+1. **Variance exceeded epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. The 11.1 paired harness now quantifies that noise; absolute gate 8 remains the shipping gate until evaluation gate 9 lands in 11.4.
 2. **No human calibration yet.** The judge is uncalibrated until Phase 11.2 records κ/Spearman against human ratings.
 3. **Faithfulness-to-context is not truth.** A reply can be faithful to an LLM-written rollup. Citation support (10.3) and answerability metrics (11.3) narrow this gap.
-4. **The FTS sparse leg is inert for natural-language questions.** `websearch_to_tsquery` ANDs every content word, so the runtime "hybrid" is effectively dense-only (10.4 headline finding). Re-enabling the sparse leg is the #1 retrieval priority for Phase 11.
+4. **The FTS sparse leg was inert; re-enabling it is not yet proven better.** `websearch_to_tsquery` ANDs every content word, so the runtime "hybrid" was effectively dense-only (10.4 headline). Phase 11.1 implemented `or` / `cascade` query construction behind `retrieval_fts_query_mode`, plus a coverage-sorted OR filter. The sparse leg now fires on **88/88** questions, but the paired gate found **no detectable difference** in article recall/nDCG or attached-passage recall (point estimates positive, CIs including zero). The default therefore stays `and`; a better sparse ranker (content-text FTS, IDF-aware ranking) or RRF re-tuning is the next candidate.
 5. **Passage attachment is best-match, not answer-match.** The runtime attaches one best passage per article (10.3); the 10.4 eval showed it often is not the answer passage. Improving attachment is a later retrieval step.
 6. **Unanswerable questions are measured, not yet gated.** The 10.4 set reports refusal diagnostics; Phase 11.3 turns refusal correctness into a gate.
 

@@ -11,7 +11,13 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from core.retrieval import hybrid_search, parse_temporal_bounds, rrf_fuse
+from core.retrieval import (
+    build_fts_or_query,
+    fts_terms,
+    hybrid_search,
+    parse_temporal_bounds,
+    rrf_fuse,
+)
 from core.supabase_client import SupabaseManager
 
 NOW = datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc)
@@ -197,6 +203,135 @@ def test_top_k_caps_results():
 
 
 # ---------------------------------------------------------------------------
+# Phase 11.1 — FTS query construction modes
+# ---------------------------------------------------------------------------
+
+def test_fts_terms_dedupes_and_drops_filler():
+    terms = fts_terms("What did Google announce about Gemini's reasoning, Google?")
+    assert terms.count("google") == 1
+    assert "gemini" in terms and "reasoning" in terms
+    assert "announce" not in terms and "latest" not in terms
+
+
+def test_fts_terms_capped():
+    terms = fts_terms(" ".join(f"term{i}" for i in range(80)))
+    assert len(terms) == 32
+
+
+def test_build_fts_or_query_quotes_terms():
+    assert build_fts_or_query("Gemini reasoning") == '"gemini" or "reasoning"'
+    assert build_fts_or_query("what is it") != ""
+
+
+def test_build_fts_or_query_empty_when_no_content_tokens():
+    assert build_fts_or_query("") == ""
+    assert build_fts_or_query("? ! .") == ""
+
+
+def test_fts_mode_or_sends_or_query():
+    sb = _spec_sb(sparse=[{"id": "a", "title": "A"}], dense=[])
+    with _no_embeddings():
+        hybrid_search("Gemini reasoning", supabase=sb,
+                      settings={"retrieval_fts_query_mode": "or"})
+    assert sb.match_articles_fts.call_args.args[0] == '"gemini" or "reasoning"'
+
+
+def test_fts_mode_and_is_legacy_default():
+    sb = _spec_sb(sparse=[{"id": "a", "title": "A"}], dense=[])
+    with _no_embeddings():
+        hybrid_search("Gemini reasoning", supabase=sb,
+                      settings={"retrieval_fts_query_mode": "and"})
+    assert sb.match_articles_fts.call_args.args[0] == "Gemini reasoning"
+
+
+def test_cascade_skips_or_when_and_has_enough_rows():
+    sb = _spec_sb(sparse=[{"id": f"s{i}"} for i in range(5)], dense=[])
+    with _no_embeddings():
+        hybrid_search("Gemini reasoning", supabase=sb, settings={
+            "retrieval_fts_query_mode": "cascade",
+            "retrieval_fts_cascade_min": 5,
+            "retrieval_time_decay_floor": 1.0,
+        })
+    assert sb.match_articles_fts.call_count == 1
+
+
+def test_cascade_appends_unseen_or_results_when_and_is_short():
+    calls = []
+
+    def _fts(query, **kwargs):
+        calls.append(query)
+        if query == "Gemini reasoning":
+            return [{"id": "a", "title": "A"}, {"id": "b", "title": "B"}]
+        return [{"id": "b", "title": "B"}, {"id": "c", "title": "C"},
+                {"id": "d", "title": "D"}]
+
+    sb = MagicMock(spec=SupabaseManager)
+    sb.is_available.return_value = True
+    sb.match_articles_fts.side_effect = _fts
+    sb.match_article_embeddings.return_value = []
+    with _no_embeddings():
+        out = hybrid_search("Gemini reasoning", supabase=sb, settings={
+            "retrieval_fts_query_mode": "cascade",
+            "retrieval_fts_cascade_min": 5,
+            "retrieval_time_decay_floor": 1.0,
+        })
+    assert calls == ["Gemini reasoning", '"gemini" or "reasoning"']
+    assert [e["id"] for e in out] == ["a", "b", "c", "d"]
+
+
+def test_or_mode_applies_min_coverage_filter():
+    def _fts(query, **kwargs):
+        return [
+            {"id": "generic", "title": "Gemini", "summary": "A generic post"},
+            {"id": "on-topic", "title": "Gemini reasoning",
+             "summary": "How the reasoning mode works"},
+        ]
+
+    sb = MagicMock(spec=SupabaseManager)
+    sb.is_available.return_value = True
+    sb.match_articles_fts.side_effect = _fts
+    sb.match_article_embeddings.return_value = []
+    with _no_embeddings():
+        out = hybrid_search("Gemini reasoning", supabase=sb, settings={
+            "retrieval_fts_query_mode": "or",
+            "retrieval_fts_min_coverage": 2,
+            "retrieval_time_decay_floor": 1.0,
+        })
+    assert [e["id"] for e in out] == ["on-topic"]
+
+
+def test_min_coverage_never_filters_single_term_questions():
+    def _fts(query, **kwargs):
+        return [{"id": "a", "title": "Gemini", "summary": "Anything"}]
+
+    sb = MagicMock(spec=SupabaseManager)
+    sb.is_available.return_value = True
+    sb.match_articles_fts.side_effect = _fts
+    sb.match_article_embeddings.return_value = []
+    with _no_embeddings():
+        out = hybrid_search("Gemini", supabase=sb, settings={
+            "retrieval_fts_query_mode": "or",
+            "retrieval_fts_min_coverage": 5,
+            "retrieval_time_decay_floor": 1.0,
+        })
+    assert [e["id"] for e in out] == ["a"]
+
+
+def test_cascade_rpc_failure_degrades_to_empty_leg():
+    sb = MagicMock(spec=SupabaseManager)
+    sb.is_available.return_value = True
+    sb.match_articles_fts.side_effect = RuntimeError("fts down")
+    sb.match_article_embeddings.return_value = [
+        {"article_id": "dense", "chunk_text": "D", "similarity": 0.9}
+    ]
+    with _embeddings_ok():
+        out = hybrid_search("Gemini reasoning", supabase=sb, settings={
+            "retrieval_fts_query_mode": "cascade",
+        })
+    assert len(out) == 1 and out[0]["_retrieval"] == "dense"
+
+
+# ---------------------------------------------------------------------------
 # Settings
 # ---------------------------------------------------------------------------
 
@@ -209,6 +344,9 @@ def test_retrieval_settings_defaults():
     assert s["retrieval_sparse_candidates"] == 50
     assert s["retrieval_time_decay_floor"] == 0.9
     assert s["retrieval_time_decay_halflife_days"] == 180.0
+    assert s["retrieval_fts_query_mode"] == "and"
+    assert s["retrieval_fts_cascade_min"] == 5
+    assert s["retrieval_fts_min_coverage"] == 0
 
 
 # ---------------------------------------------------------------------------

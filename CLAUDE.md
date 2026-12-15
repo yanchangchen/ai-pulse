@@ -46,7 +46,7 @@ python -m pytest -m integration tests/                                      # op
 
 ## Long-Term Work in Progress
 
-**`Future.md`** is the standing roadmap for evolving Sage into a time-aware, multi-stage hierarchical RAG system (hybrid dense+sparse retrieval, 3-tier memory, pgvector schema, multi-agent synthesis). **Read it before any Sage-related work** and consult it when planning larger changes — **Phases 0–9 are complete** (0.4, the optional Dockerfile, remains); the next program (Phases 10–15: evidence depth, measurement validity, story clusters, structured answers, delivery, hardening) lives in **`docs/ROADMAP_V2.md`**, where Phase 10 (10.1–10.4) is complete and Phase 11 is next. The aggregated, plain-English product view is the **🗺️ Product Roadmap** page (`pages/12_Product_Roadmap.py`, data in `core/product_roadmap.py`) — update its statuses/milestones when a step closes. Move completed phases' implementation notes into `docs/ROADMAP_HISTORY.md` so the roadmaps stay lean.
+**`Future.md`** is the standing roadmap for evolving Sage into a time-aware, multi-stage hierarchical RAG system (hybrid dense+sparse retrieval, 3-tier memory, pgvector schema, multi-agent synthesis). **Read it before any Sage-related work** and consult it when planning larger changes — **Phases 0–9 are complete** (0.4, the optional Dockerfile, remains); the next program (Phases 10–15: evidence depth, measurement validity, story clusters, structured answers, delivery, hardening) lives in **`docs/ROADMAP_V2.md`**, where Phase 10 (10.1–10.4) is complete and Phase 11 is in progress (11.1 paired A/B harness closed 2026-12-14; 11.2–11.4 next). The aggregated, plain-English product view is the **🗺️ Product Roadmap** page (`pages/12_Product_Roadmap.py`, data in `core/product_roadmap.py`) — update its statuses/milestones when a step closes. Move completed phases' implementation notes into `docs/ROADMAP_HISTORY.md` so the roadmaps stay lean.
 
 ## Documentation Routing
 
@@ -59,7 +59,7 @@ These docs are NOT auto-loaded — read the relevant one before working in that 
 | Summariser (`core/summariser.py`, `core/non_llm_summariser.py`, `core/gemini_client.py`, `core/provenance.py`) | docs/ARCHITECTURE.md — "Dual-Engine Summarization Detail" |
 | Pipeline, `core/bg_refresher.py`, memory system, quota/LLMClient, caching | docs/ARCHITECTURE.md |
 | Evaluation (`core/evaluator.py`, `core/eval_controller.py`, `core/auto_remediation.py`, page 7) | docs/QUALITY_EVALUATION.md |
-| **All evaluation approaches, evaluation gates, guardrails, kill switches (implemented + planned), and the classifier-gate vs evaluation-gate vocabulary** | **docs/EVALUATION.md** |
+| **All evaluation approaches, evaluation gates, paired A/B harness (`core/eval_ab.py`), guardrails, kill switches (implemented + planned), and the classifier-gate vs evaluation-gate vocabulary** | **docs/EVALUATION.md** |
 | Evidence depth (`core/content_extractor.py`, `core/chunker.py`, `backfill_content.py`, `backfill_chunks.py`, `supabase/migrations/22_article_content.sql`, `supabase/migrations/23_article_chunks.sql`) | docs/ARCHITECTURE.md + docs/CONFIGURATION.md + docs/SUPABASE.md |
 | Passage-chunk embeddings (`core/embedding.py` chunk helpers, Cloudflare 512-token cap, quota) | docs/EMBEDDING_PROVIDERS.md |
 | Product roadmap (`core/product_roadmap.py`, `pages/12_Product_Roadmap.py`) — product-facing statuses | docs/ROADMAP_V2.md (keep the page's milestones current) |

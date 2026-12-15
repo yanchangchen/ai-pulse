@@ -183,6 +183,12 @@ local filesystem is wiped on every git push. Accessors:
 article's best-matching passage after fusion (`best_chunks_for_articles`,
 strictly additive — ranking unchanged); False / missing RPC / no embedded
 chunks → byte-identical article-level output with teaser evidence only.
+**Phase 11.1:** `retrieval_fts_query_mode` (`and` default; `or`;
+`cascade` = AND first, OR fallback below `retrieval_fts_cascade_min` = 5)
+and `retrieval_fts_min_coverage` (0 = off; filters and coverage-sorts OR
+rows). The paired A/B found the cascade leg fires on 88/88 questions but
+no detectable end-to-end improvement, so the default stays `and`; see
+[EVALUATION.md](EVALUATION.md) §3.8 and `python -m core.eval_ab --preset fts`.
 
 ## `config/custom_keywords.json`
 
