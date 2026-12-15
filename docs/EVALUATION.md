@@ -129,6 +129,27 @@ A/A uses more trials than the power check because 20 trials cannot distinguish a
 
 **Shipping semantics (interim, until gate 9):** a paired run reports `b_improved`, `b_regressed`, or `no_detectable_difference`. A significant regression blocks. A significant improvement supports shipping. `no_detectable_difference` is not evidence of improvement — do not flip a default on it; Phase 11.4 writes the permanent rule.
 
+### 3.9 Human calibration (`core/sage_calibration.py`, 11.2)
+
+The judge is an instrument, so it is checked against a human reader. `--generate` samples **60 Sage answers**: every macro-faithfulness question under both arms (8 fast + 8 deep), 34 stratified answerable retrieval questions (entity 15 / conceptual 5 / temporal 8 / multi-hop 6), and 10 verified-absent questions whose correct behaviour is a refusal. Each answer is scored on a four-dimension **1–5 rubric**:
+
+| Dimension | What it asks |
+|---|---|
+| `support` | Every factual claim is backed by the evidence shown |
+| `specificity` | Concrete names, numbers, dates and details |
+| `citation_validity` | Citations resolve to evidence that supports the claim |
+| `usefulness` | Directly answers the question at the right scope |
+
+The **judge is pinned**: `gemini-3.5-flash-lite`, prompt version `11.2-v6`, temperature 0.1, no cross-model fallback. The LLM scores **support, specificity and usefulness**. **Citation validity is deterministic** (`11.2-cite-v2`): labels are extracted, matched against the full context, and scored by presence/reachability. This split was forced by a real finding — the pinned small model reliably claimed "no citations" on answers with dozens of `[Theme · Date]` labels, while Qwen 3.8 Flash read them correctly; label validity is a string check, not a judgment call. `v6` adds the 2026-12-15 findings as rules: before endorsing an answer that claims the evidence *lacks* something, the judge must find the distinctive terms in the context (supported ≤2 if they are present); a later "first-appeared" date when an earlier-dated mention exists is a factual error; and correct refusals get a stable policy (support 5 if the absence statement is accurate; usefulness 4 with context, 3 when bare, 2 if the absence claim is false). `cite-v2` excludes date-only markers (`[Month …]`, `[Run …]`, `[Milestone: …]`) from the checklist, allows a single reachable label to score 5, and scores label-free answers **N/A** instead of 2. Claim-level citation support stays in 11.3, as does theme-level reachability (a label whose content sits under a different theme bucket).
+
+The judge sees the **full context the answer saw** (up to 40k chars, the assembly budget). The reader gets a 12k tail excerpt plus the same deterministic `citation_check` list, so the sheet can be scored without reading 40k chars by hand. The sheet is `eval_sets/human_calibration.json` (git-tracked); human scores start null and are filled by `--score` or the CSV export/import path. `--fill-failures` regenerates only failed/empty answers; `--rejudge` retries judge scoring (skipping rows already on the current prompt version, preserving a prior score when a call fails). Unscored answers and judge failures are excluded from agreement, never scored as zeros.
+
+Agreement is **quadratic-weighted Cohen's κ** on the rounded overall score (per-dimension κ too) and **Spearman** rank correlation on the same scores. Gate: at least 30 paired answers and **κ ≥ 0.6 OR Spearman ≥ 0.7**. Below the threshold the documented action is to revise the rubric/prompt before trusting any gate. Snapshot: `app_settings.sage_calibration_latest`.
+
+**Interim recorded state (2026-12-15): LLM first-pass anchor — not a human calibration.** Claude (Opus 5) read all 60 answers, grepped every disputed claim against the per-row evidence, and applied its scores to the `human` columns under an explicit `anchor` label in the sheet (Option B: judge-vs-second-LLM-reader). 12 rows were scored independently (5 false-claim/misattribution/placeholder finds the judge rated 5/5/5/5; 7 rows covering the deterministic-rule artifacts and the refusal-scoring inconsistency); the other 48 were confirmed on read and mirror the judge. Recorded agreement — **inflated by that self-mirroring, so it is an upper bound**: overall κ = **0.522** (κ branch FAIL) but Spearman = **0.711** (ρ branch PASS), so `--analyze` prints **GATE: PASSED** under the OR rule with `revise_rubric = false`. That pass is an artifact and must not be read as calibration; it is not stamped to `app_settings`. Per-dimension κ: support **0.111**, usefulness 0.472, citation_validity 0.595, specificity 0.879. The support collapse is systematic: the judge endorses **absence claims** ("first appeared X", "context does not mention Y") without searching the context it was shown. Fixes landed in the same change: `11.2-v6` prompt (verify the specific terms before endorsing a not-in-context answer; earlier-dated entry check for "first-appeared" claims; stable refusal policy — see §3.9) and `11.2-cite-v2` (exclude date-only markers, allow single-label 5s, treat a label-free answer's citation validity as N/A rather than 2; theme reachability deferred to 11.3).
+
+**Post-fix record (2026-12-15, after `--rejudge` on all 60 rows).** The revision moved the instrument materially: support κ **0.111 → 0.664**, usefulness κ **0.472 → 0.682**, specificity κ 0.879 → 0.670 (the v5 figure was inflated by the judge and the anchor both scoring refusals identically), citation κ 0.436 with MAE 0.05 and 96% exact — two rows of sixty; that low κ is the prevalence paradox of quadratic-weighted kappa with near-identical marginals, not disagreement. Overall κ **0.671** (pass) / ρ **0.592** (fail): the OR rule passes on the κ branch, the anchor is still an LLM, and the snapshot remains suppressed. To keep this comparison about judge quality rather than rubric drift, the anchor was reconciled to the new rubric in exactly two places — deterministic citation, and the v6 refusal P/U policy — with every change logged in the sheet's `anchor.reconciliation`. **Genuine judge misses remaining under v6** (reader scores lower): `macro-deep-m06` (Lockdown Mode cited under the wrong theme bucket; theme reachability is 11.3), `retrieval-n01` (fabricated corpus-date-range claim; v6 covers absence about *content*, not about the corpus window), `retrieval-n07` (literal `[Theme · …]` placeholder label in the answer body). **New 11.3 item:** `retrieval-t16` — the first-appearance rule can over-trigger when the question's wording (BioHub's ESM lineage) matches an earlier entry about a related-but-different model (ESM-1/2/3 vs ESM-C); the judge scored 2 where the reader scored 5. Operational note: the judge provider rate-limits bursts (18 rapid calls, then 42/42 `infra_error`); `--rejudge` now paces calls (`REJUDGE_INTERVAL_SECONDS = 4.0`, `--rejudge-interval`) and resumes by skipping rows already on the current prompt version. **Human ratings are still outstanding**: scoring via `--score` or a filled CSV overwrites the anchor per row, and `--analyze` on a human-validated sheet is the real gate. Artifacts: `data/human_calibration_shortlist.csv` (the 12 rows, evidence excerpts included), `data/calibration_claude_first_pass.json`, sheet `anchor` block, pre-anchor backup at `data/human_calibration.sheet-backup-2026-12-15.json`.
+
 ---
 
 ## 4. Evaluation gates
@@ -150,6 +171,7 @@ A/A uses more trials than the power check because 20 trials cannot distinguish a
 | **Citation-support gate** | 10.3 | `python eval_citation_support.py` | claims vs the exact evidence seen | human-checked support ≥0.9 | `citation_support_latest` |
 | **Passage retrieval gate** | 10.4 | `python -m core.retrieval_eval_10_4 --gate` | baseline ± regression guards; hybrid vs passage-scan | recorded baseline defended at ±0.02; aspirational Recall@10 ≥0.85, nDCG@10 ≥0.65 | `retrieval_eval_10_4_latest` |
 | **Paired A/B harness validation** | 11.1 | `python -m core.eval_ab --preset selfcheck` | same config A/A + injected 5% degradation (simulated on recorded scores) | A/A false-positive rate <10% (200 trials); degradation detected in ≥80% of 20 trials | `eval_ab_selfcheck_latest` |
+| **Human calibration gate** | 11.2 | `python -m core.sage_calibration --analyze` | pinned judge vs reader on 60 answers, 4-dimension 1–5 rubric | ≥30 paired answers; quadratic-weighted κ ≥0.6 OR Spearman ≥0.7 | `sage_calibration_latest` |
 | **FTS sparse-leg A/B** | 11.1 (applied) | `python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'` | FTS `and` vs `cascade` + coverage sort on the 10.4 set | paired bootstrap 95% CI; recorded verdict (not a permanent gate) | `eval_ab_latest` |
 | **Evaluation gate 9** *(planned)* | 11.4 | `python -m core.sage_eval --eval-gate9` (planned; legacy `--gate9`) | paired A/B, 3 seeds, bootstrap 95% CI | no significant regression on paired CI; improvement only when CI excludes zero; harness itself validated by the 11.1 self-check | `sage_eval_latest` (planned) |
 
@@ -169,6 +191,7 @@ A/A uses more trials than the power check because 20 trials cannot distinguish a
 | Passage retrieval | hybrid article Recall **0.662** / attached-passage **0.370**; passage-scan Recall **0.657** / nDCG **0.547**; baseline guarded at ±0.02 |
 | 11.1 harness self-check | **PASSED** (2026-12-14): A/A false positives **7/200 = 3.5%** (<10%); 5% degradation detected **20/20 = 100%** (≥80%) |
 | 11.1 FTS sparse-leg A/B | `and` → `cascade`+coverage: hybrid provenance **4/88 → 88/88** questions, sparse hits **0.45 → 10.0** per top-10; article Recall **0.662 → 0.698** (Δ +0.036, CI −0.030…+0.105), article nDCG **0.566 → 0.598** (Δ +0.032, CI −0.017…+0.081), attached-passage Recall **0.370 → 0.378** (Δ +0.008, CI −0.055…+0.078). Verdict: **no detectable difference** → default stays `and`; candidate available behind `retrieval_fts_query_mode` |
+| 11.2 human calibration | **Sample generated 2026-12-15** on Qwen 3.8 Flash: 60/60 answers across the planned strata; `citation_validity` deterministic. **LLM anchor v5 judge (§3.9):** κ 0.522 / ρ 0.711, support κ 0.111. **v6/cite-v2 rejudge:** support κ 0.664, usefulness 0.682, overall κ 0.671 / ρ 0.592; anchor `human_validated: false` → verdict auto-suppressed from `app_settings`. 3 judge misses remain (m06 theme, n01 scope claim, n07 placeholder); t16 first-appearance over-trigger queued for 11.3. **Human ratings still outstanding** |
 
 ### 4.3 Gate mechanics (shared rules)
 
@@ -256,7 +279,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | Phase | Instrument | Gate |
 |---|---|---|
 | ~~**11.1**~~ **done 2026-12-14** | Paired A/B harness (`core/eval_ab.py`): config A vs B, 3 seeds, per-question pairing, bootstrap 95% CI, win rate | **PASSED**: A/A FPR 3.5% (<10%); 5% injection caught 20/20 (≥80%) |
-| **11.2** | Human calibration set: 50–100 answers, 5-point rubric, git-tracked `eval_sets/human_calibration.json`, pinned judge model + prompt | Cohen's κ ≥0.6 or Spearman ≥0.7 vs the judge |
+| **11.2 in progress** | Human calibration: 60-answer sheet generated, pinned rubric judge (`11.2-v6`, `11.2-cite-v2`), git-tracked sheet workflow (`--score` / CSV / `--fill-failures` / `--rejudge`). Interim LLM first-pass anchor recorded (§3.9); rejudge under v6 queued | Cohen's κ ≥0.6 or Spearman ≥0.7 vs the judge — awaiting the **human** reader (LLM-anchor pass is an artifact, not the gate) |
 | **11.3** | Citation precision/recall, link validity, refusal correctness on unanswerables | citation precision ≥0.9; refusal accuracy ≥0.8 |
 | **11.4** | Evaluation gate 9 integration; page 7 CI bands; shipping rule in [SAGE.md](SAGE.md) | every Phase 12–14 change uses the paired gate |
 | **12.1** | Story clustering | cluster precision/recall ≥0.85 on 100 hand-labelled pairs |
@@ -293,6 +316,7 @@ Per the sequencing contract, **evaluation gate 9 must replace absolute evaluatio
 | `app_settings.citation_support_latest` | Latest citation-support verdict |
 | `app_settings.eval_ab_latest` | Latest paired A/B run: arms, settings, per-question deltas, CI, win rate, sparse-leg diagnostics |
 | `app_settings.eval_ab_selfcheck_latest` | Latest A/A + injected-degradation validation of the harness |
+| `app_settings.sage_calibration_latest` | Judge-vs-human κ/Spearman, per-dimension agreement, and calibration gate verdict |
 | `app_settings.sage_grounding_state` | Grounding-guard action audit (capped history) |
 | `quality_evaluations` / `sage_evaluations` | Per-run and per-reply judge rows |
 | `llm_calls` | Cost, latency, model, and provenance for every LLM call (including eval runs) |
@@ -310,6 +334,11 @@ python -m core.retrieval_eval --gate        # Phase 5 hybrid retrieval gate
 python -m core.retrieval_eval_10_4 --gate   # Phase 10.4 passage retrieval gate
 python eval_citation_support.py             # Phase 10.3 citation-support gate
 python -m core.eval_ab --preset selfcheck   # Phase 11.1 harness validation (A/A + power)
+
+# --- Human calibration (Phase 11.2) ---
+python -m core.sage_calibration --generate    # 60 answers + pinned judge scores
+python -m core.sage_calibration --export-csv  # score in a spreadsheet, then --import-csv
+python -m core.sage_calibration --analyze     # kappa / Spearman + gate
 
 # --- Paired A/B comparisons (Phase 11.1) ---
 python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'
@@ -333,11 +362,12 @@ python eval_ranking_gate.py                 # deterministic ranking comparison
 These are known limits, recorded so no one mistakes a green gate for proven truth:
 
 1. **Variance exceeded epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. The 11.1 paired harness now quantifies that noise; absolute gate 8 remains the shipping gate until evaluation gate 9 lands in 11.4.
-2. **No human calibration yet.** The judge is uncalibrated until Phase 11.2 records κ/Spearman against human ratings.
+2. **Human calibration has an LLM first-pass anchor, not human ratings.** The 60-answer sheet and pinned rubric judge (`11.2-v5`, deterministic citation rule) exist. The 2026-12-15 Claude anchor (κ 0.522 / ρ 0.711, support κ 0.111 — §3.9) shows the judge systematically endorsing absence claims, but that pass is self-mirroring and LLM-vs-LLM; it is not stamped to `app_settings` and cannot close 11.2. The judge also demonstrated a real blind spot for bracket citations, which is why that dimension is deterministic rather than LLM-scored.
 3. **Faithfulness-to-context is not truth.** A reply can be faithful to an LLM-written rollup. Citation support (10.3) and answerability metrics (11.3) narrow this gap.
 4. **The FTS sparse leg was inert; re-enabling it is not yet proven better.** `websearch_to_tsquery` ANDs every content word, so the runtime "hybrid" was effectively dense-only (10.4 headline). Phase 11.1 implemented `or` / `cascade` query construction behind `retrieval_fts_query_mode`, plus a coverage-sorted OR filter. The sparse leg now fires on **88/88** questions, but the paired gate found **no detectable difference** in article recall/nDCG or attached-passage recall (point estimates positive, CIs including zero). The default therefore stays `and`; a better sparse ranker (content-text FTS, IDF-aware ranking) or RRF re-tuning is the next candidate.
 5. **Passage attachment is best-match, not answer-match.** The runtime attaches one best passage per article (10.3); the 10.4 eval showed it often is not the answer passage. Improving attachment is a later retrieval step.
 6. **Unanswerable questions are measured, not yet gated.** The 10.4 set reports refusal diagnostics; Phase 11.3 turns refusal correctness into a gate.
+7. **The 11.2 anchor can be an LLM, and only the `anchor` block says so.** Since 2026-12-15, `analyze_sheet` reports `anchor`/`human_validated` and `analyze()` **suppresses the app_settings snapshot** for any anchor whose type is not `human`/absent — so an LLM first-pass verdict can no longer be recorded as the gate. The statistics themselves still measure rater-vs-judge agreement regardless of rater type: treat a non-human `human_validated: false` result as instrumentation evidence only. The OR-gate (κ or ρ) also passes on one branch: the 2026-12-15 LLM anchor hit ρ = 0.711 while κ = 0.522 failed; whether the human gate should require **both** branches is an open rule decision for the closeout.
 
 ---
 
