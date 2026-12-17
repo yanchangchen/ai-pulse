@@ -892,6 +892,130 @@ else:
                 st.success(rec)
 
 # ---------------------------------------------------------------------------
+# Shipping gates (Phase 11.4): gate 9 CI band, per-question deltas, and
+# the judge calibration status.  Reads the snapshots written by
+# core.sage_eval --eval-gate9, core.sage_calibration, and
+# core.sage_answerability.
+# ---------------------------------------------------------------------------
+st.divider()
+st.subheader("🚦 Shipping Gates")
+
+
+def _gate_setting(key: str) -> dict:
+    try:
+        _mgr = get_supabase_manager()
+        if _mgr and _mgr.is_available():
+            return _mgr.get_app_setting(key) or {}
+    except Exception:
+        pass
+    return {}
+
+
+_gate9 = _gate_setting("sage_eval_gate9_latest")
+_cal = _gate_setting("sage_calibration_latest")
+_ans = _gate_setting("sage_answerability_latest")
+
+if _gate9 and _gate9.get("ran"):
+    _decision = str(_gate9.get("decision") or "?")
+    _cols = st.columns(4)
+    _cols[0].metric("Gate 9 decision", _decision.replace("_", " ").title())
+    if _gate9.get("mean_delta") is not None:
+        _cols[1].metric("Paired delta (B − A)", f"{float(_gate9['mean_delta']):+.3f}")
+    if _gate9.get("ci_low") is not None and _gate9.get("ci_high") is not None:
+        _cols[2].metric(
+            "95% CI",
+            f"[{float(_gate9['ci_low']):+.3f}, {float(_gate9['ci_high']):+.3f}]",
+        )
+    _cols[3].metric("Paired questions", _gate9.get("n_paired", "?"))
+
+    if _decision == "ship":
+        st.success("Significant improvement — the shipping rule allows this change.")
+    elif _decision == "block":
+        st.error("Significant regression — the shipping rule blocks this change.")
+    elif _decision == "do_not_ship_on_null":
+        st.warning(
+            "No detectable difference. That is not evidence of improvement — "
+            "do not flip a default on a null result."
+        )
+    else:
+        st.info("Insufficient paired data for a shipping verdict.")
+
+    if (_gate9.get("mean_delta") is not None
+            and _gate9.get("ci_low") is not None
+            and _gate9.get("ci_high") is not None):
+        _delta = float(_gate9["mean_delta"])
+        _fig = go.Figure()
+        _fig.add_trace(go.Scatter(
+            x=[_delta], y=["B − A"], mode="markers",
+            marker=dict(size=13),
+            error_x=dict(
+                type="data", symmetric=False,
+                array=[float(_gate9["ci_high"]) - _delta],
+                arrayminus=[_delta - float(_gate9["ci_low"])],
+            ),
+        ))
+        _fig.add_vline(x=0, line_dash="dash", line_color="gray")
+        _fig.update_layout(
+            height=170, margin=dict(l=10, r=10, t=20, b=10),
+            xaxis_title="paired score delta (95% bootstrap CI)",
+            yaxis_title="",
+        )
+        st.plotly_chart(_fig, width="stretch")
+
+    _ab_rows = ((_gate9.get("ab") or {}).get("per_question") or [])
+    if _ab_rows:
+        _delta_df = pd.DataFrame([{
+            "question": r.get("id"),
+            "stratum": r.get("stratum"),
+            "A mean": r.get("a_mean"),
+            "B mean": r.get("b_mean"),
+            "delta": r.get("delta"),
+            "A errors": "; ".join(r.get("a_errors") or []),
+            "B errors": "; ".join(r.get("b_errors") or []),
+        } for r in _ab_rows])
+        st.caption(
+            "Per-question paired deltas (B − A). Rows with a null mean are "
+            "excluded infrastructure failures, never zero scores."
+        )
+        st.dataframe(_delta_df, width="stretch", hide_index=True)
+else:
+    st.info(
+        "No gate 9 run recorded yet. Run "
+        "`python -m core.sage_eval --eval-gate9` after a candidate change."
+    )
+
+st.markdown("**Calibration status**")
+_cal_cols = st.columns(2)
+if _cal:
+    _kappa = (_cal.get("overall") or {}).get("kappa")
+    _cal_cols[0].metric(
+        "Judge calibration κ", f"{float(_kappa):.3f}" if _kappa is not None else "-",
+    )
+    _cal_cols[0].caption(
+        f"gate {'PASS' if _cal.get('gate_passed') else 'FAIL'} · "
+        f"basis {_cal.get('gate_basis', '?')} · n={_cal.get('n_scored', '?')} · "
+        f"{_cal.get('analyzed_at', '')}"
+    )
+else:
+    _cal_cols[0].caption("No judge calibration snapshot recorded.")
+if _ans:
+    _prec = _ans.get("citation_precision")
+    _ref = _ans.get("refusal_accuracy")
+    _cal_cols[1].metric(
+        "Citation precision",
+        f"{float(_prec):.3f}" if _prec is not None else "-",
+    )
+    _cal_cols[1].caption(
+        f"refusal accuracy "
+        f"{f'{float(_ref):.3f}' if _ref is not None else '-'} · "
+        f"gate {'PASS' if _ans.get('gate_passed') else 'FAIL'}"
+        f"{'' if _ans.get('gate_complete', True) else ' (incomplete)'} · "
+        f"{_ans.get('analyzed_at', '')}"
+    )
+else:
+    _cal_cols[1].caption("No answerability snapshot recorded.")
+
+# ---------------------------------------------------------------------------
 # Sage faithfulness (Phase 2 gate — chat-time judge, not part of the
 # weekly evaluation run; rows accumulate in sage_evaluations as Sage replies)
 # ---------------------------------------------------------------------------

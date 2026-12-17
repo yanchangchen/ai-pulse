@@ -423,3 +423,63 @@ def test_gate8_fails_on_regression_vs_previous_gate():
     assert verdict["gate_passed"] is False
     assert verdict["prev_ok"] is False
     assert verdict["baseline_ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# Evaluation gate 9 (paired A/B shipping gate)
+# ---------------------------------------------------------------------------
+
+def _run_gate9(ab, manager=None):
+    from core.sage_eval import run_eval_gate9
+
+    manager = manager or MagicMock(is_available=MagicMock(return_value=True))
+    with patch("core.eval_ab.run_sage_ab", return_value=ab), \
+         patch("core.supabase_client.get_supabase_manager", return_value=manager):
+        return run_eval_gate9(quiet=True), manager
+
+
+def _ab_result(**overrides):
+    base = {
+        "ran": True, "verdict": "no_detectable_difference",
+        "regression": False, "improvement": False,
+        "mean_delta": 0.01, "ci_low": -0.02, "ci_high": 0.04,
+        "n_paired": 8, "n_excluded": 0, "alpha": 0.05,
+        "seeds": [0, 1, 2], "ran_at": "2026-12-17T00:00:00Z",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_gate9_ships_only_on_significant_improvement():
+    result, manager = _run_gate9(_ab_result(
+        verdict="b_improved", improvement=True, ci_low=0.01, ci_high=0.06,
+    ))
+    assert result["decision"] == "ship"
+    key, value = manager.upsert_app_setting.call_args.args
+    assert key == "sage_eval_gate9_latest"
+    assert value["decision"] == "ship"
+
+
+def test_gate9_blocks_on_significant_regression():
+    result, _ = _run_gate9(_ab_result(
+        verdict="b_regressed", regression=True, ci_low=-0.08, ci_high=-0.01,
+    ))
+    assert result["decision"] == "block"
+
+
+def test_gate9_null_result_is_not_a_ship_signal():
+    result, _ = _run_gate9(_ab_result())
+    assert result["decision"] == "do_not_ship_on_null"
+
+
+def test_gate9_insufficient_data():
+    result, _ = _run_gate9(_ab_result(
+        verdict="insufficient_data", ci_low=None, ci_high=None, n_paired=1,
+    ))
+    assert result["decision"] == "insufficient_data"
+
+
+def test_gate9_no_run_does_not_overwrite_snapshot():
+    result, manager = _run_gate9({"ran": False, "reason": "no_questions"})
+    assert result["decision"] == "blocked_no_data"
+    manager.upsert_app_setting.assert_not_called()

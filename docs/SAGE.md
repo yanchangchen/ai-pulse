@@ -298,35 +298,53 @@ Down-ratings **with corrections** become "READER CORRECTION" negative
 exemplars — the loop learns from people as well as the judge. Recent
 ratings surface on the Feedback page.
 
-### 5.4 Evaluation gate 8 (`python -m core.sage_eval --eval-gate8`)
+### 5.4 Shipping rule (`python -m core.sage_eval --eval-gate9`)
 
-**The shipping rule: any change to Sage context assembly or prompts must
-pass evaluation gate 8 before shipping.** It runs the macro question set with the
-current code and requires no regression (eps 0.02) against BOTH:
+**The shipping rule (Phase 11.4, 2026-12-17): any change to Sage context
+assembly, prompts, or answer-affecting settings ships only if evaluation
+gate 9 does not block it.** Run:
 
-1. the **live rolling baseline** — the mean of the last 20 judgments in
-   `sage_evaluations` (≥10 required — the gate refuses to run without a
-   baseline to defend), and
-2. the previous gate8 snapshot.
+```
+python -m core.sage_eval --eval-gate9 \
+    --arm-a <control> --arm-b <candidate> \
+    [--overrides-a JSON] [--overrides-b JSON] [--seeds 3]
+```
 
-Verdict snapshots to `sage_eval_latest` (arm `gate8`). Eval rows never enter
-the rolling baseline. The legacy flag `--gate8` remains an alias. For the
-vocabulary (evaluation gate vs classifier gate) and the full inventory, see
-[EVALUATION.md](EVALUATION.md).
+Gate 9 wraps the Phase 11.1 paired A/B harness (`core.eval_ab`, preset
+`sage`): both arms answer the same questions, 3 seeds each, paired per
+question, and the mean delta (B − A) gets a bootstrap 95% CI. The
+decision is mechanical:
 
-**Phase 11.1 (2026-12-14):** the paired A/B harness (`core.eval_ab`,
-preset `sage`) now measures a candidate against a control with a
-per-question bootstrap CI. Gate 8 remains the absolute shipping gate until
-evaluation gate 9 replaces it for answer/assembly changes in Phase 11.4;
-use the paired harness now to see whether a difference is larger than
-run variance.
+| Paired CI | Decision |
+|---|---|
+| entirely below zero (significant regression) | **BLOCK** — do not ship |
+| entirely above zero (significant improvement) | **SHIP** — the rule allows it |
+| includes zero (`no_detectable_difference`) | **DO NOT SHIP ON A NULL RESULT** — it is not evidence of improvement; keep the current default |
+| fewer than 2 paired questions | **insufficient_data** — no decision |
+
+Verdict snapshots to `sage_eval_gate9_latest`; the CI band and
+per-question deltas render in the **🚦 Shipping Gates** section of the
+Quality Evaluation page (page 7), next to the judge-calibration and
+answerability status. The legacy alias `--gate9` works too.
+
+**Gate 8 is retained for historical comparison only.** It
+(`--eval-gate8`, `--gate8`) still runs the absolute macro-set check against
+the live rolling baseline and the previous gate8 snapshot, and still
+snapshots to `sage_eval_latest` (arm `gate8`) — but it is no longer the
+shipping gate for answer/assembly changes. Gate 9 keeps its own key so
+the gate 8 baseline is never overwritten.
+
+**Phase 11.1 (2026-12-14):** the paired harness was validated by its
+self-check (A/A false positives 3.5%, injected 5% degradation detected
+20/20). A null paired result is not evidence of improvement — the null
+decision above is deliberate.
 
 **Signal-quality fix (Phase 8):** the live judge's context truncation
 (`EVAL_SAGE_CONTEXT_CHARS`) was raised 8000 → 60000. Contexts are ~35k chars
 chronological-ascending with evidence last; the 8k prefix showed the judge
 only the oldest narrative and systematically scored recent citations as
 unsupported (live baseline ~0.31 vs controlled-gate 0.9+). The guard and
-gate 8 are only meaningful with a trustworthy judge.
+the gates are only meaningful with a trustworthy judge.
 
 ---
 
@@ -446,20 +464,23 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   - `python -m core.sage_eval --eval-gate7` — evaluation gate 7 (legacy
     alias `--gate7`; deep faithfulness ≥ fast − 0.02, coverage ≥0.75, deep
     mean latency ≤60s, ≥6 scored/arm).
-  - `python -m core.sage_eval --eval-gate8` — **evaluation gate 8, the
-    standing regression gate**: run before shipping ANY assembly/prompt
-    change (see §5.4; legacy alias `--gate8`).
-  - Verdicts snapshot to `app_settings.sage_eval_latest`, rendered on the
-    Eval Sets page. Eval rows never enter the rolling `sage_evaluations`
-    baseline.
+  - `python -m core.sage_eval --eval-gate8` — evaluation gate 8, kept for
+    **historical comparison** (legacy alias `--gate8`); it snapshots to
+    `sage_eval_latest`.
+  - `python -m core.sage_eval --eval-gate9` — **evaluation gate 9, the
+    shipping rule** (legacy alias `--gate9`; paired A/B with a 95% CI —
+    block on regression, ship only on improvement; see §5.4). Snapshots to
+    `sage_eval_gate9_latest`.
+  - Verdicts render on page 7's **🚦 Shipping Gates** section. Eval rows
+    never enter the rolling `sage_evaluations` baseline.
 - **Paired A/B harness (Phase 11.1)**: `core.eval_ab` runs two
   configurations on the same questions and reports a per-question paired
   delta with a bootstrap 95% CI. `--preset sage` drives the three arms
   above (with optional `--overrides-a/--overrides-b` settings JSON);
   `--preset fts` drives retrieval, scored by the 10.4 metrics. Snapshot:
   `app_settings.eval_ab_latest`. Validate the instrument with
-  `--preset selfcheck`. Not yet the shipping rule — evaluation gate 8
-  remains in force until Phase 11.4.
+  `--preset selfcheck`. **Since 11.4 (2026-12-17) this is the shipping
+  rule** via `--eval-gate9`.
 - **Human calibration (Phase 11.2, PASSED 2026-12-17 on the reader
   basis)**: `core.sage_calibration` generated 60 Sage answers (Qwen 3.8
   Flash) and scores them on a 4-dimension 1–5 rubric. The pinned judge is

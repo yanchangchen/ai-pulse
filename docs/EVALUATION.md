@@ -20,7 +20,7 @@ Three different things in this codebase have historically been called "gate". Th
 | Term | What it is | Examples |
 |---|---|---|
 | **Classifier gate** | One **routing pass** in the 4-pass classification waterfall. Every article visits these in order; the first confident match wins. It is not a pass/fail quality verdict. | classifier gate 1 (keywords), classifier gate 2 (TF-IDF), classifier gate 3 (LLM), classifier gate 4 (heuristic) |
-| **Evaluation gate** | A **quality gate with a pass/fail verdict**, run by an evaluation harness on a question set. It compares two configurations (or the current code against a recorded baseline) and snapshots the result. | evaluation gate 7 (deep vs fast), evaluation gate 8 (standing regression), evaluation gate 9 (paired A/B, planned) |
+| **Evaluation gate** | A **quality gate with a pass/fail verdict**, run by an evaluation harness on a question set. It compares two configurations (or the current code against a recorded baseline) and snapshots the result. | evaluation gate 7 (deep vs fast), evaluation gate 8 (standing regression), evaluation gate 9 (paired A/B shipping gate) |
 | **Guardrail** | A **runtime self-protection**: it changes behaviour automatically when a measured signal crosses a threshold, and can revert. Not a ship/no-ship decision. | Sage grounding guard, auto-remediation, budget/latency caps |
 
 Related terms:
@@ -127,7 +127,7 @@ The **self-check** is the 11.1 deliverable gate. It runs the production `analyze
 
 A/A uses more trials than the power check because 20 trials cannot distinguish a true 5% rate from the 10% bound (Binomial(20, 0.05) yields ≥2 positives 26% of the time). The self-check is a gate on the **instrument**, not on a product change.
 
-**Shipping semantics (interim, until gate 9):** a paired run reports `b_improved`, `b_regressed`, or `no_detectable_difference`. A significant regression blocks. A significant improvement supports shipping. `no_detectable_difference` is not evidence of improvement — do not flip a default on it; Phase 11.4 writes the permanent rule.
+**Shipping semantics (permanent rule since 11.4, 2026-12-17):** a paired run reports `b_improved`, `b_regressed`, or `no_detectable_difference`. A significant regression blocks. A significant improvement supports shipping. `no_detectable_difference` is not evidence of improvement — do not flip a default on it. `python -m core.sage_eval --eval-gate9` implements the rule; gate 8 stays available for historical comparison.
 
 ### 3.9 Human calibration (`core/sage_calibration.py`, 11.2)
 
@@ -194,7 +194,7 @@ Claims are extracted with the 10.3 prompts; each `[Theme · Month/Run …]` or `
 | **Human calibration gate** | 11.2 | `python -m core.sage_calibration --analyze` | pinned judge vs reader, 4-dimension 1–5 rubric; gate computed on `reader_verified_rows` when the sheet is mixed | ≥30 paired human answers; quadratic-weighted κ ≥0.6 OR Spearman ≥0.7. **PASSED 2026-12-17:** n=38, κ 0.679, ρ 0.593 | `sage_calibration_latest` |
 | **Answerability gate** | 11.3 | `python -m core.sage_answerability --gate` | extracted claims vs cited evidence; refusals on verified-absent questions | citation precision ≥0.9; refusal accuracy ≥0.8. **PASSED 2026-12-17 (pre-verdict):** precision 0.908, refusal 1.000 | `sage_answerability_latest` |
 | **FTS sparse-leg A/B** | 11.1 (applied) | `python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'` | FTS `and` vs `cascade` + coverage sort on the 10.4 set | paired bootstrap 95% CI; recorded verdict (not a permanent gate) | `eval_ab_latest` |
-| **Evaluation gate 9** *(planned)* | 11.4 | `python -m core.sage_eval --eval-gate9` (planned; legacy `--gate9`) | paired A/B, 3 seeds, bootstrap 95% CI | no significant regression on paired CI; improvement only when CI excludes zero; harness itself validated by the 11.1 self-check | `sage_eval_latest` (planned) |
+| **Evaluation gate 9** | 11.4 | `python -m core.sage_eval --eval-gate9` (legacy `--gate9`) | paired A/B (`core.eval_ab` preset sage), 3 seeds, bootstrap 95% CI; decision block / ship / do_not_ship_on_null / insufficient_data | block on a CI entirely below zero; ship only on a CI entirely above zero; a null result is not evidence; page 7 renders the CI band and per-question deltas | `sage_eval_gate9_latest` |
 
 ### 4.2 Recorded outcomes (for orientation, not a substitute for the docs)
 
@@ -214,6 +214,7 @@ Claims are extracted with the 10.3 prompts; each `[Theme · Month/Run …]` or `
 | 11.1 FTS sparse-leg A/B | `and` → `cascade`+coverage: hybrid provenance **4/88 → 88/88** questions, sparse hits **0.45 → 10.0** per top-10; article Recall **0.662 → 0.698** (Δ +0.036, CI −0.030…+0.105), article nDCG **0.566 → 0.598** (Δ +0.032, CI −0.017…+0.081), attached-passage Recall **0.370 → 0.378** (Δ +0.008, CI −0.055…+0.078). Verdict: **no detectable difference** → default stays `and`; candidate available behind `retrieval_fts_query_mode` |
 | 11.2 human calibration | **Sample generated 2026-12-15** on Qwen 3.8 Flash: 60/60 answers across the planned strata; `citation_validity` deterministic. **Human reader scored 38/60 rows (2026-12-17); gate PASSED on the reader basis:** `qwen3.8-flash` + `11.2-v9` overall **κ 0.679** (κ branch) / ρ 0.593 (below 0.7), MAE 0.158, exact 84%; per-dimension κ support 0.542, specificity 0.653, usefulness 0.403, citation −0.036 (deterministic; not tuned). Basis `reader_verified_rows` (22 LLM-anchored rows excluded); one confirmed anchor correction (`n17` false absence). Thin, ceiling-heavy pass with six ±1 residuals; the 22 unread rows are the holdout. History: v5 LLM anchor κ 0.522 / ρ 0.711; v6 κ 0.671 / ρ 0.592; v8/gemini κ 0.026; v8/Qwen κ 0.387 |
 | 11.3 answerability | **PASSED 2026-12-17 (pre-verdict):** citation precision **0.908** (262 claims; gate ≥0.9), recall 1.000, refusal accuracy **1.000** (10/10), label validity 0.996. Split: rollup labels 0.973 / article labels 0.868 — article-level citations are below the bar alone (`q10` cites the wrong NVIDIA entry). Deterministic flags: 1 placeholder (`n07`), 1 scope mismatch (`n01`), 1 first-appearance risk (`t02`), 80 theme-reachability flags (heuristic). 12 offline tests. Human spot check of the audit sheet remains |
+| 11.4 gate integration | **DONE 2026-12-17:** `python -m core.sage_eval --eval-gate9` wraps the paired A/B harness and maps the CI to block / ship / do_not_ship_on_null / insufficient_data; snapshot `sage_eval_gate9_latest` (separate from gate 8's `sage_eval_latest`). Page 7 **🚦 Shipping Gates** renders the CI band, per-question deltas, and judge/answerability calibration status. Shipping rule in `SAGE.md` §5.4. Gate 8 retained for history |
 
 ### 4.3 Gate mechanics (shared rules)
 
@@ -303,7 +304,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | ~~**11.1**~~ **done 2026-12-14** | Paired A/B harness (`core/eval_ab.py`): config A vs B, 3 seeds, per-question pairing, bootstrap 95% CI, win rate | **PASSED**: A/A FPR 3.5% (<10%); 5% injection caught 20/20 (≥80%) |
 | ~~**11.2**~~ **done 2026-12-17** | Human calibration: 60-answer sheet, human reader scored 38/60 blind rows, pinned rubric judge (`qwen3.8-flash`, `11.2-v9`, `11.2-cite-v2`), git-tracked sheet workflow (`--score` / CSV / `--fill-failures` / `--rejudge`), gate computed on `reader_verified_rows` | **PASSED** on the reader basis: κ **0.679** (≥0.6), ρ 0.593 (below 0.7), MAE 0.158, exact 84%. Thin/ceiling-heavy; 22 unread rows remain as holdout |
 | ~~**11.3**~~ **done 2026-12-17 (pre-verdict)** | Answerability metrics (`core/sage_answerability.py`): citation precision/recall on extracted claims, link validity, refusal correctness on verified-absent questions | **PASSED narrowly**: citation precision **0.908** (≥0.9; rollup 0.973 / article 0.868), refusal accuracy **1.000** (≥0.8); human spot check of the audit sheet recommended |
-| **11.4** | Evaluation gate 9 integration; page 7 CI bands; shipping rule in [SAGE.md](SAGE.md) | every Phase 12–14 change uses the paired gate |
+| ~~**11.4**~~ **done 2026-12-17** | Evaluation gate 9 (`core.sage_eval --eval-gate9` / `--gate9`) wraps the paired A/B harness and turns its CI into a shipping decision; page 7 shows the CI band, per-question deltas, and calibration status; shipping rule in [SAGE.md](SAGE.md) §5.4 | **DONE**: gate 8 retained for historical comparison; every Phase 12–14 change uses gate 9 |
 | **12.1** | Story clustering | cluster precision/recall ≥0.85 on 100 hand-labelled pairs |
 | **12.2** | Story-aware briefs | repetition reduction ≥30%; no Coverage/faithfulness regression |
 | **12.3** | Change feed | change-feed precision ≥0.8 on 50 human-checked items |
@@ -321,7 +322,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | **15.3** | Observability/SLOs/cost | simulated failure triggers alert; cost/day within budget |
 | **15.4** | Maintainability | three largest modules split; restore drill succeeds; doc check passes |
 
-Per the sequencing contract, **evaluation gate 9 must replace absolute evaluation gate 8 for answer/assembly changes before Phase 12 starts**; gate 8 stays available for historical comparison only.
+**Phase 12 may now start:** evaluation gate 9 replaced absolute gate 8 for answer/assembly changes on 2026-12-17; gate 8 stays available for historical comparison only.
 
 ---
 
@@ -375,7 +376,7 @@ python eval_capacity_gate.py                # coverage under different caps
 python eval_ranking_gate.py                 # deterministic ranking comparison
 ```
 
-**Shipping rule:** any change to Sage context assembly or prompts runs evaluation gate 8 (gate 9 once Phase 11.4 lands) before shipping. Retrieval changes additionally run the relevant retrieval gate. See [SAGE.md](SAGE.md) §5.4.
+**Shipping rule:** any change to Sage context assembly, prompts, or answer-affecting settings runs evaluation gate 9 (`--eval-gate9`; gate 8 remains for historical comparison) before shipping. A significant regression blocks; a significant improvement permits; a null result is not evidence and must not flip a default. Retrieval changes additionally run the relevant retrieval gate. See [SAGE.md](SAGE.md) §5.4.
 
 ---
 
@@ -383,7 +384,7 @@ python eval_ranking_gate.py                 # deterministic ranking comparison
 
 These are known limits, recorded so no one mistakes a green gate for proven truth:
 
-1. **Variance exceeded epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. The 11.1 paired harness now quantifies that noise; absolute gate 8 remains the shipping gate until evaluation gate 9 lands in 11.4.
+1. **Variance exceeded epsilon.** Phase 9 same-prompt scores ranged 0.887–1.000 against ε = 0.02. The 11.1 paired harness quantifies that noise; evaluation gate 9 (`--eval-gate9`) is now the shipping gate, and a null paired result is explicitly not treated as improvement. Gate 8 remains for historical comparison.
 2. **The 11.2 pass is thin and partly ceiling-driven.** A human reader scored 38/60 rows; the gate passes on κ 0.679 (§3.9), but 30 of the 38 overalls are 5, the ρ branch (0.593) does not pass, and six ±1 disagreements remain. The 22 unread rows are the natural holdout: scoring them (and re-scoring ~10 existing rows blind) would test whether the 0.679 holds outside the rows the prompt was tuned against. Until then, treat the pass as calibration **on the reader-verified basis**, not a claim that the judge matches human judgement everywhere.
 3. **Faithfulness-to-context is not truth.** A reply can be faithful to an LLM-written rollup. Citation support (10.3) and answerability metrics (11.3) narrow this gap.
 4. **The FTS sparse leg was inert; re-enabling it is not yet proven better.** `websearch_to_tsquery` ANDs every content word, so the runtime "hybrid" was effectively dense-only (10.4 headline). Phase 11.1 implemented `or` / `cascade` query construction behind `retrieval_fts_query_mode`, plus a coverage-sorted OR filter. The sparse leg now fires on **88/88** questions, but the paired gate found **no detectable difference** in article recall/nDCG or attached-passage recall (point estimates positive, CIs including zero). The default therefore stays `and`; a better sparse ranker (content-text FTS, IDF-aware ranking) or RRF re-tuning is the next candidate.

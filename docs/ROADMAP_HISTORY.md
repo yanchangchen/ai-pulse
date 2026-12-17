@@ -1248,6 +1248,39 @@ the unsupported/partial list needs a human spot check.
 
 ---
 
+## Phase 11.4 — Gate integration *(closed 2026-12-17)*
+
+**Objective:** make the paired A/B verdict the shipping rule for
+answer/assembly changes, surface it on page 7, and retire absolute gate 8
+to historical comparison.
+
+**What shipped**
+
+- `core/sage_eval.run_eval_gate9` + CLI `--eval-gate9` / `--gate9`:
+  wraps `core.eval_ab.run_sage_ab` (3 seeds, paired per question,
+  bootstrap 95% CI) and maps the statistical verdict to a decision:
+  `block` on a CI entirely below zero, `ship` on a CI entirely above zero,
+  `do_not_ship_on_null` for `no_detectable_difference` (a null result is
+  not evidence of improvement), `insufficient_data` below 2 paired
+  questions. Snapshots to `sage_eval_gate9_latest` - a separate key, so
+  gate 8's `sage_eval_latest` baseline is never overwritten. CLI passes
+  arms, settings overrides, seeds, iterations, limit and eval-set path.
+- Page 7 **🚦 Shipping Gates**: decision, mean delta, 95% CI, paired-question
+  count, a Plotly CI band against zero, the per-question A/B/delta table
+  (excluded rows show their errors), and the judge-calibration +
+  answerability status from `sage_calibration_latest` /
+  `sage_answerability_latest`.
+- Shipping rule rewritten in `docs/SAGE.md` §5.4 and `docs/EVALUATION.md`
+  (permanent rule; gate 8 retained for historical comparison only).
+- Tests: `tests/test_sage_eval.py` +5 (ship/block/null/insufficient/no-run
+  does not overwrite the snapshot) - 31 pass.
+
+**Files:** core/sage_eval.py, pages/7_Quality_Evaluation.py,
+tests/test_sage_eval.py; docs EVALUATION/ROADMAP_V2/SAGE;
+product roadmap 11.4 complete.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.

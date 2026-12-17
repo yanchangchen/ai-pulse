@@ -567,13 +567,134 @@ def run_phase8_gate(path: Optional[Path] = None) -> Dict:
     }
 
 
+GATE9_RESULTS_KEY = "sage_eval_gate9_latest"
+# Gate 9 is the paired A/B verdict (Phase 11.1 harness) promoted to the
+# shipping gate for answer/assembly changes.  It snapshots to its own key so
+# gate 8's `sage_eval_latest` baseline stays intact for historical comparison.
+GATE9_RULE = (
+    "block on a significant regression (95% CI entirely below zero); "
+    "ship only on a significant improvement (CI entirely above zero); "
+    "no_detectable_difference is not evidence of improvement - do not flip "
+    "a default on it"
+)
+
+
+def run_eval_gate9(
+    arm_a: str = "tier3",
+    arm_b: str = "tier3",
+    overrides_a: Optional[Dict] = None,
+    overrides_b: Optional[Dict] = None,
+    path: Optional[Path] = None,
+    limit: int = 0,
+    seeds=None,
+    iterations: Optional[int] = None,
+    quiet: bool = False,
+) -> Dict:
+    """Evaluation gate 9 - paired A/B as the shipping gate.
+
+    Wraps ``core.eval_ab.run_sage_ab`` (3 seeds by default, paired per
+    question, bootstrap 95% CI) and turns its statistical verdict into a
+    shipping decision:
+
+      * ``block``                - CI entirely below zero (regression);
+      * ``ship``                 - CI entirely above zero (improvement);
+      * ``do_not_ship_on_null``  - no detectable difference; not evidence;
+      * ``insufficient_data``    - fewer than 2 paired questions.
+
+    Snapshots to ``app_settings.sage_eval_gate9_latest``.  Gate 8 remains
+    available for historical comparison and keeps its own key.
+    """
+    from core.eval_ab import (
+        BOOTSTRAP_ITERATIONS,
+        DEFAULT_SAGE_SEEDS,
+        run_sage_ab,
+    )
+
+    ab = run_sage_ab(
+        arm_a=arm_a,
+        arm_b=arm_b,
+        overrides_a=overrides_a,
+        overrides_b=overrides_b,
+        path=path,
+        limit=limit,
+        seeds=seeds or DEFAULT_SAGE_SEEDS,
+        iterations=iterations if iterations is not None else BOOTSTRAP_ITERATIONS,
+        quiet=quiet,
+    )
+    if not ab.get("ran"):
+        result = {
+            "ran": False,
+            "gate": 9,
+            "decision": "blocked_no_data",
+            "reason": ab.get("reason"),
+            "rule": GATE9_RULE,
+            "ran_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
+    else:
+        if ab.get("regression"):
+            decision = "block"
+        elif ab.get("improvement"):
+            decision = "ship"
+        elif ab.get("verdict") == "no_detectable_difference":
+            decision = "do_not_ship_on_null"
+        else:
+            decision = "insufficient_data"
+        result = {
+            "ran": True,
+            "gate": 9,
+            "ran_at": ab.get("ran_at"),
+            "decision": decision,
+            "verdict": ab.get("verdict"),
+            "mean_delta": ab.get("mean_delta"),
+            "ci_low": ab.get("ci_low"),
+            "ci_high": ab.get("ci_high"),
+            "n_paired": ab.get("n_paired"),
+            "n_excluded": ab.get("n_excluded"),
+            "alpha": ab.get("alpha"),
+            "arm_a": arm_a,
+            "arm_b": arm_b,
+            "seeds": ab.get("seeds"),
+            "rule": GATE9_RULE,
+            "ab": ab,
+        }
+
+    try:
+        from core.supabase_client import get_supabase_manager
+
+        manager = get_supabase_manager()
+        if result.get("ran") and manager and manager.is_available():
+            manager.upsert_app_setting(GATE9_RESULTS_KEY, result)
+    except Exception as e:  # noqa: BLE001
+        logger.debug("Failed to snapshot gate 9: %s", e)
+
+    if not quiet:
+        print("\nEvaluation gate 9 - paired A/B shipping gate")
+        if not result["ran"]:
+            print(f"  no run: {result.get('reason')}")
+        else:
+            print(f"  A={result['arm_a']} B={result['arm_b']} "
+                  f"| paired={result['n_paired']} "
+                  f"(excluded {result['n_excluded']})")
+            if (result.get("mean_delta") is not None
+                    and result.get("ci_low") is not None
+                    and result.get("ci_high") is not None):
+                print(f"  delta {result['mean_delta']:+.3f} "
+                      f"95% CI [{result['ci_low']:+.3f}, {result['ci_high']:+.3f}]")
+            else:
+                print("  no paired delta")
+            print(f"  verdict: {result['verdict']} -> DECISION: "
+                  f"{result['decision'].upper()}")
+            print(f"  rule: {GATE9_RULE}")
+    return result
+
+
 if __name__ == "__main__":
     import argparse
     from core.logger import setup_logger
     setup_logger("sage_eval")
     parser = argparse.ArgumentParser(
         description=(
-            "Sage macro-faithfulness eval - evaluation gates 6.2, 7 and 8. "
+            "Sage macro-faithfulness eval - evaluation gates 6.2, 7, 8 and 9. "
             "Evaluation gates are quality verdicts; classifier gates (the "
             "4-pass waterfall) are unrelated. See docs/EVALUATION.md."
         )
@@ -594,8 +715,38 @@ if __name__ == "__main__":
         dest="gate8", action="store_true",
         help="run evaluation gate 8, standing regression vs the live baseline (legacy alias: --gate8)",
     )
+    parser.add_argument(
+        "--eval-gate9", "--gate9",
+        dest="gate9", action="store_true",
+        help="run evaluation gate 9, paired A/B shipping gate (legacy alias: --gate9)",
+    )
+    parser.add_argument("--arm-a", default="tier3", choices=["tier3", "legacy", "deep"])
+    parser.add_argument("--arm-b", default="tier3", choices=["tier3", "legacy", "deep"])
+    parser.add_argument("--overrides-a", default=None,
+                        help="JSON dict merged into arm A Sage settings")
+    parser.add_argument("--overrides-b", default=None,
+                        help="JSON dict merged into arm B Sage settings")
+    parser.add_argument("--set", dest="set_path", default=None,
+                        help="optional eval-set JSON path (gate 9)")
+    parser.add_argument("--limit", type=int, default=0,
+                        help="limit questions (gate 9)")
+    parser.add_argument("--seeds", type=int, default=None,
+                        help="replicates per arm (gate 9; default 3)")
+    parser.add_argument("--iterations", type=int, default=None,
+                        help="bootstrap iterations (gate 9)")
     args = parser.parse_args()
-    if args.gate8:
+    if args.gate9:
+        run_eval_gate9(
+            arm_a=args.arm_a,
+            arm_b=args.arm_b,
+            overrides_a=json.loads(args.overrides_a) if args.overrides_a else None,
+            overrides_b=json.loads(args.overrides_b) if args.overrides_b else None,
+            path=Path(args.set_path) if args.set_path else None,
+            limit=args.limit,
+            seeds=args.seeds,
+            iterations=args.iterations,
+        )
+    elif args.gate8:
         run_phase8_gate()
     elif args.gate7:
         run_phase7_gate()

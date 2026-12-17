@@ -256,8 +256,8 @@ PROGRAMS = [
                      "A human reader scored 38 of the 60 answers blind and the judge agreed strongly enough to pass the gate (quadratic-weighted kappa 0.679, against a 0.6 bar), after the judge was moved to Qwen 3.8 Flash and its rubric revised. 22 unread answers remain as a holdout for a stronger check."),
                     ("11.3", "Citation and answerability metrics", STATUS_SHIPPED,
                      "Every factual claim is checked against the source it cites, links are validated, and questions with no answer in the archive are checked for honest refusals. Citation precision measured 0.908 against a 0.9 bar and refusals were correct 10/10; specific article-level citations (0.868) remain weaker than theme rollups (0.973)."),
-                    ("11.4", "One shipping rule", STATUS_PLANNED,
-                     "Paired confidence intervals replace the absolute score gate for answer and assembly changes."),
+                    ("11.4", "One shipping rule", STATUS_SHIPPED,
+                     "A candidate change now ships only when a paired run shows a genuine improvement; a regression blocks it, and no detectable difference is not treated as a win. The Quality Evaluation page shows the confidence band and per-question deltas next to the judge-calibration status."),
                 ],
             },
             {
