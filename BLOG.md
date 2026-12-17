@@ -6,6 +6,110 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ---
 
+## 2026-12-17 — Phase 11: I graded the judge by hand, and the judge graded me back
+
+Labels: evals, sage, measurement, calibration
+
+**The short version**: Phase 11 was supposed to be about making measurement trustworthy. It turned into the most humbling part of the project so far. I scored 38 Sage answers blind on a four-dimension rubric, and the exercise taught me more about evaluation than the previous ten phases combined: a judge that looks accurate can still be systematically generous, kappa can collapse while the two raters agree on 84% of rows, and my own scores were not the ground truth I assumed. By the end the judge passed its gate (kappa 0.679), the answerability metrics found a real citation-selection defect, and "ship only on a significant improvement" became the rule for every future change.
+
+### 11.1 — before trusting the judge, make the ruler honest
+
+The first job was the one I had been putting off: prove the evaluation harness itself. The paired A/B harness runs two configurations on the same questions, repeats them with different seeds, pairs the results per question, and reports a bootstrap 95% confidence interval. Its self-check is deliberately adversarial — 200 A/A trials (should find nothing) and 20 trials with a 5% quality degradation injected.
+
+Result: A/A false positives **3.5%** (under the 10% bound), degradation detected **20/20**. The ruler could see a 5% change through the noise.
+
+Then I pointed it at the one retrieval question that had been open since 10.4: the FTS sparse leg. Re-enabling it worked mechanically — hybrid provenance went from **4/88 to 88/88** questions, sparse hits from **0.45 to 10.0** per top-10 — but the end-to-end numbers moved by less than the noise: article recall **+0.036** (CI −0.030 to +0.105), nDCG **+0.032**, attached-passage recall **+0.008**. No detectable difference.
+
+That was the first time a gate told me "no" and I had to accept it. The default stays `and`; the candidate stays behind a setting. A null result is not a win.
+
+### 11.2 — the part I did by hand
+
+60 answers, four dimensions, a 1–5 scale:
+
+- **support** — is every factual claim backed by the evidence the answer saw?
+- **specificity** — concrete names, numbers and dates, or generic prose?
+- **citation validity** — do the bracketed labels resolve?
+- **usefulness** — does it answer the question at the right scope?
+
+I scored **38 of the 60 rows blind**. The CSV had no judge scores in it, which is the whole point: if I can see the judge's number, I am not calibrating, I am negotiating.
+
+The first surprise was how often I wanted to give a 5 and then, on a second pass, found myself writing 4. "Correct and useful" is not the same as "I would publish this without edits." Once I fixed that boundary in my head, the rubric became much less subjective — but it also meant the judge and I were grading different things with the same words.
+
+The first gate result was brutal: **kappa 0.031, rho 0.021**. Not because we disagreed everywhere — 71% of rows matched exactly — but because the judge gave a 5 on every single row while I gave seven 4s and one 3. With one rater constant, kappa has nothing to correlate. I had built a measurement that could not see a difference, and then asked it whether there was one.
+
+**The metric lesson**: kappa is not "agreement". It is agreement *beyond what the marginals would produce by chance*. When one side is all 5s, the expected agreement is high, and a handful of honest 4s destroys the score. MAE (0.37 at first, 0.16 by the end) and exact agreement (71% then 84%) told the more useful story: we were close, and the disagreement was systematic, not random.
+
+So I revised the judge prompt, not the gate. Four prompt revisions and two judge models later, the rules look like this: reserve 5 for an answer with a concrete, evidence-specific detail; do not use the question as evidence; do not penalise an answer that corrects a false premise; treat publication versus archive-entry dates as a one-point omission, not a fabrication; restore correct refusals to 5.
+
+Then the model itself. `gemini-3.5-flash-lite` would not follow the named-attribution rule — it kept giving a 5 to an answer that attributed an incident to "Muse Spark" when the evidence said only "one of our models". I moved the judge to `qwen3.8-flash`. Kappa went from **0.026** (v8 on Gemini) to **0.501** (v9 on Qwen).
+
+### The correction I had to make to myself
+
+One row (`n17`) I had scored 5/5/5. The judge scored 2/3/2. I checked the evidence: the answer said "the provided context does not contain information regarding the specific ranges of protein features captured by ESMC" — and the excerpt it cited contains the line *"Very local (1–3 residues): individual amino acid biochemistry…"*. The judge was right. I had read the confident refusal and believed it.
+
+I rescored it — support 3, specificity 3, usefulness 3 — and recorded why. That was the moment the exercise stopped being "does the judge match me?" and became "are either of us right?" Calibration is not submission to the judge, and it is not the judge submitting to me. It is two raters looking for the truth.
+
+With that correction: **kappa 0.679, rho 0.593, MAE 0.158, exact agreement 84%**. The gate passes on the kappa branch — narrowly, on a sample that is 30/38 fives.
+
+**The second metric lesson**: the gate can pass on one branch. Kappa passed; rho did not. The OR rule is honest about that, but it means "pass" can be one statistic clearing its bar while the other says the ranking is weak. I recorded both numbers, the basis (38 reader rows; the 22 LLM-anchored rows excluded), and the fact that the pass is thin. A gate result without its provenance is a vibe with a decimal point.
+
+### 11.3 — what the judge was not looking at
+
+The human calibration asks whether the judge's *scores* match mine. It does not ask whether the answers are actually well-supported. That is 11.3: extract the atomic claims, resolve each citation to its evidence, and judge support.
+
+On 262 claims from the same 60 answers:
+
+| metric | result |
+|---|---|
+| citation precision | **0.908** (gate ≥0.9) |
+| citation recall | 1.000 |
+| refusal accuracy (verified-absent questions) | **10/10** |
+| label validity | 0.996 |
+
+The split is the interesting part. Theme-rollup citations scored **0.973**; specific `[Theme · Source · Date]` citations scored **0.868**. `q10` cites the 2026-10-01 NVIDIA AI Blog entry for Earth-2 claims, but that entry is about GPT-6 Astra — same source, wrong date. The answer is not lying about the fact; it is pointing at the wrong piece of evidence. That is exactly the failure a citation-precision metric exists to catch, and the overall 0.908 hides it.
+
+The deterministic checks from the calibration record all fired on the right rows: the leaked `[Theme · Month 2026-08]` label (`n07`), the fabricated archive window "2026-11-27→12-15" when the context spans May–December (`n01`), and the earlier 2026-10-07 mention behind a "first appeared 2026-10-12" claim (`t02`). The first-appearance check needed two attempts: the naive version also fired on `t16`, where the answer correctly said ESM-C first appears on 2026-06-28 and the earlier entry is about the ESM lineage, not ESM-C. Restricting the check to the subject's named tokens fixed it — a false positive in an evaluation is as expensive as a miss, because it teaches you to ignore the flag. A further 80 theme-reachability flags remain a heuristic count, not a gate.
+
+### 11.4 — turning it into a rule
+
+The last step was to stop treating these runs as reports and make one of them the rule. `python -m core.sage_eval --eval-gate9` wraps the paired harness and turns the CI into a decision:
+
+| paired 95% CI | decision |
+|---|---|
+| entirely below zero | **block** |
+| entirely above zero | **ship** |
+| includes zero | **do not ship on a null result** |
+| fewer than 2 paired questions | insufficient data |
+
+Gate 8 stays for history. Page 7 now shows the CI band, the per-question deltas, and the judge/answerability calibration status next to the evaluation scores. The rule is in `docs/SAGE.md` §5.4: every answer or assembly change runs gate 9, a regression blocks, only a real improvement ships, and "no difference" is not a licence to flip a default.
+
+### The quota cliff (a note on instruments and dependencies)
+
+Right after 11.3 closed, the Gemini free tier ran out. The judge had been living on it. I moved the categorise/extract/evaluate primaries to `deepseek-v4.1-flash` through the same QwenCloud endpoint, keeping `qwen3.8-flash` as the first fallback because that is the model the human calibration actually measured. On the 11.2 judge prompt, DeepSeek tracked Qwen's scores (n07: 3/3/4 vs 3/2/4; m04: 4/5/4 vs 4/5/5) at about half the latency; `deepseek-v4-flash-0731` was too lenient (5/5/5 on n07) and did not survive the test.
+
+The lesson is not "DeepSeek is better". It is that an evaluation instrument has an operational dependency, and a quota expiry is a calibration event. If the judge model changes, the calibration has to be re-checked — that is now written down.
+
+### What I actually learned about metrics
+
+- **A judge with no variance cannot be calibrated.** Ceiling samples make kappa uninterpretable. If most rows are 5s, the rubric cannot express the difference between *good* and *publishable* — or the sample has no variance to measure.
+- **Kappa, Spearman, MAE and exact agreement answer different questions.** Kappa is agreement beyond chance; rho is whether the rankings move together; MAE is how far apart the scores are; exact agreement is how often they land on the same number. Reporting one without the others invites over-reading.
+- **A null result is a result.** The FTS leg fired on 88/88 questions and still produced no detectable end-to-end difference. That is not a failure to fix; it is the reason to keep the default.
+- **Calibration is iterative and adversarial.** Four prompt revisions, two judge models, and the last blocker was my own reading of one row.
+- **Provenance is part of the number.** 38 human rows, not 60; kappa 0.679 on the kappa branch with rho 0.593; a pre-verdict pending a human spot check. Every one of those caveats belongs next to the score.
+
+### Not done yet
+
+- The 22 unread calibration rows are the natural holdout; scoring them, plus a blind re-score of ~10 existing rows, would test whether my 4/5 boundary is stable.
+- Article-level citation precision (0.868) needs the source-selection fix: prefer the entry whose passage supports the claim, not a same-source neighbour date.
+- The judge is now DeepSeek in production; the calibration was measured on Qwen. If the judge stays on DeepSeek, it should be re-certified against the same 38 rows.
+- Theme reachability is still a heuristic flag, not a gate.
+
+### Result
+
+Phase 11 is CLOSED. Paired A/B harness validated; human calibration passed on the reader basis (kappa 0.679 / rho 0.593 / 84% exact on 38 rows); answerability metrics recorded (precision 0.908, refusal 1.000, article-level citations 0.868 as the open weakness); evaluation gate 9 is now the shipping rule, with page 7 showing the CI band and calibration status. Phase 12 — news as stories — starts next.
+
+---
+
 ## 2026-12-11 — Phase 10.4: the eval that caught our "hybrid" search running on one engine
 
 Labels: retrieval, evals, sage, supabase
