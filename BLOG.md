@@ -10,7 +10,7 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 Labels: evals, sage, measurement, calibration
 
-**The short version**: Phase 11 was supposed to be about making measurement trustworthy. It turned into the most humbling part of the project so far. I scored 38 Sage answers blind on a four-dimension rubric, and the exercise taught me more about evaluation than the previous ten phases combined: a judge that looks accurate can still be systematically generous, kappa can collapse while the two raters agree on 84% of rows, and my own scores were not the ground truth I assumed. By the end the judge passed its gate (kappa 0.679), the answerability metrics found a real citation-selection defect, and "ship only on a significant improvement" became the rule for every future change.
+**The short version**: Phase 11 was supposed to be about making measurement trustworthy. It turned into the most humbling part of the project so far. I scored 38 Sage answers blind on a four-dimension rubric, and the exercise taught me more about evaluation than the previous ten phases combined: a judge that looks accurate can still be systematically generous, kappa can collapse while the two raters agree on 71% of rows, and my own scores were not the ground truth I assumed. By the end the judge passed its gate (kappa 0.679), the answerability metrics found a real citation-selection defect, and "ship only on a significant improvement" became the rule for every future change.
 
 ### 11.1 — before trusting the judge, make the ruler honest
 
@@ -33,9 +33,23 @@ That was the first time a gate told me "no" and I had to accept it. The default 
 
 I scored **38 of the 60 rows blind**. The CSV had no judge scores in it, which is the whole point: if I can see the judge's number, I am not calibrating, I am negotiating.
 
+```
+60 answers in the sheet
+├── 38 I scored blind        ← the gate is computed here
+└── 22 still LLM-anchored    ← excluded from the gate; the natural holdout
+```
+
 The first surprise was how often I wanted to give a 5 and then, on a second pass, found myself writing 4. "Correct and useful" is not the same as "I would publish this without edits." Once I fixed that boundary in my head, the rubric became much less subjective — but it also meant the judge and I were grading different things with the same words.
 
 The first gate result was brutal: **kappa 0.031, rho 0.021**. Not because we disagreed everywhere — 71% of rows matched exactly — but because the judge gave a 5 on every single row while I gave seven 4s and one 3. With one rater constant, kappa has nothing to correlate. I had built a measurement that could not see a difference, and then asked it whether there was one.
+
+```
+overall score distribution    5      4     3
+judge                       [ 38 |   0 |   0 ]
+human                       [ 30 |   7 |   1 ]
+
+kappa 0.031     rho 0.021     exact 71%     MAE 0.37
+```
 
 **The metric lesson**: kappa is not "agreement". It is agreement *beyond what the marginals would produce by chance*. When one side is all 5s, the expected agreement is high, and a handful of honest 4s destroys the score. MAE (0.37 at first, 0.16 by the end) and exact agreement (71% then 84%) told the more useful story: we were close, and the disagreement was systematic, not random.
 
@@ -51,11 +65,34 @@ I rescored it — support 3, specificity 3, usefulness 3 — and recorded why. T
 
 With that correction: **kappa 0.679, rho 0.593, MAE 0.158, exact agreement 84%**. The gate passes on the kappa branch — narrowly, on a sample that is 30/38 fives.
 
+```
+v6  gemini    kappa 0.031    judge too severe on absence claims
+v7  gemini    kappa 0.000    severity fixed; now every row is a 5
+v8  gemini    kappa 0.026    attribution rules added; the model ignores them
+v8  qwen      kappa 0.387    the model change
+v9  qwen      kappa 0.501    drop the check that over-fired on t16
+v9  qwen      kappa 0.679    after I correct my own n17 score
+```
+
 **The second metric lesson**: the gate can pass on one branch. Kappa passed; rho did not. The OR rule is honest about that, but it means "pass" can be one statistic clearing its bar while the other says the ranking is weak. I recorded both numbers, the basis (38 reader rows; the 22 LLM-anchored rows excluded), and the fact that the pass is thin. A gate result without its provenance is a vibe with a decimal point.
 
 ### 11.3 — what the judge was not looking at
 
 The human calibration asks whether the judge's *scores* match mine. It does not ask whether the answers are actually well-supported. That is 11.3: extract the atomic claims, resolve each citation to its evidence, and judge support.
+
+```
+answer
+  │
+  ├─ 1. extract atomic claims ─────────────► claim + citation as written
+  │
+  ├─ 2. resolve the citation
+  │       [Theme · Month …]        → exact context block
+  │       [Theme · Source · Date]  → exact article-evidence entry
+  │
+  ├─ 3. judge support against the cited evidence only
+  │
+  └─ precision = supported / cited          gate ≥ 0.9
+```
 
 On 262 claims from the same 60 answers:
 
@@ -66,6 +103,13 @@ On 262 claims from the same 60 answers:
 | refusal accuracy (verified-absent questions) | **10/10** |
 | label validity | 0.996 |
 
+```
+citation precision by label type
+rollup   ████████████████████ 0.973   (110 claims)
+article  ██████████████████   0.868   (151 claims)
+overall  ███████████████████  0.908   (262 claims)
+```
+
 The split is the interesting part. Theme-rollup citations scored **0.973**; specific `[Theme · Source · Date]` citations scored **0.868**. `q10` cites the 2026-10-01 NVIDIA AI Blog entry for Earth-2 claims, but that entry is about GPT-6 Astra — same source, wrong date. The answer is not lying about the fact; it is pointing at the wrong piece of evidence. That is exactly the failure a citation-precision metric exists to catch, and the overall 0.908 hides it.
 
 The deterministic checks from the calibration record all fired on the right rows: the leaked `[Theme · Month 2026-08]` label (`n07`), the fabricated archive window "2026-11-27→12-15" when the context spans May–December (`n01`), and the earlier 2026-10-07 mention behind a "first appeared 2026-10-12" claim (`t02`). The first-appearance check needed two attempts: the naive version also fired on `t16`, where the answer correctly said ESM-C first appears on 2026-06-28 and the earlier entry is about the ESM lineage, not ESM-C. Restricting the check to the subject's named tokens fixed it — a false positive in an evaluation is as expensive as a miss, because it teaches you to ignore the flag. A further 80 theme-reachability flags remain a heuristic count, not a gate.
@@ -74,12 +118,16 @@ The deterministic checks from the calibration record all fired on the right rows
 
 The last step was to stop treating these runs as reports and make one of them the rule. `python -m core.sage_eval --eval-gate9` wraps the paired harness and turns the CI into a decision:
 
-| paired 95% CI | decision |
-|---|---|
-| entirely below zero | **block** |
-| entirely above zero | **ship** |
-| includes zero | **do not ship on a null result** |
-| fewer than 2 paired questions | insufficient data |
+```
+                    paired delta + 95% CI
+                              │
+            ┌─────────────────┼─────────────────┐
+            ▼                 ▼                 ▼
+         CI < 0         CI includes 0         CI > 0
+         BLOCK          do not ship           SHIP
+
+fewer than 2 paired questions → insufficient data (no decision)
+```
 
 Gate 8 stays for history. Page 7 now shows the CI band, the per-question deltas, and the judge/answerability calibration status next to the evaluation scores. The rule is in `docs/SAGE.md` §5.4: every answer or assembly change runs gate 9, a regression blocks, only a real improvement ships, and "no difference" is not a licence to flip a default.
 
