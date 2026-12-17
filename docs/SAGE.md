@@ -484,6 +484,16 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   κ / Spearman. An LLM-only anchor is reported but never snapshotted.
   Sheet: `eval_sets/human_calibration.json`; snapshot:
   `app_settings.sage_calibration_latest`.
+- **Answerability metrics (Phase 11.3)**: `python -m core.sage_answerability
+  --gate` runs over an existing answer sheet (no new chats) and measures
+  **citation precision** (extracted claims vs the exact cited block/article
+  entry), **citation recall**, **refusal accuracy** on verified-absent
+  questions, plus deterministic checks for malformed URLs, placeholder
+  labels, corpus-scope date windows, theme reachability, and
+  first-appearance risks. Gate: citation precision ≥0.9 and refusal
+  accuracy ≥0.8. The support verdicts are a pre-verdict — the audit sheet
+  at `scratch/answerability_11_3_audit.md` is for a human spot check.
+  Snapshot: `app_settings.sage_answerability_latest`.
 - **Citation-support evaluation gate (Phase 10.3, PASSED 2026-12-11)**:
   `python eval_citation_support.py` — 18 questions (8 macro + 10
   entity/number), extracts each reply's atomic factual claims with their

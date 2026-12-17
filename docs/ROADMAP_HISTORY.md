@@ -1197,6 +1197,57 @@ docs EVALUATION/ROADMAP_V2/SAGE/PAGES; product roadmap 11.2 complete.
 
 ---
 
+## Phase 11.3 — Answerability metrics *(closed 2026-12-17, pre-verdict)*
+
+**Objective:** measure truth-support rather than context-faithfulness -
+citation precision/recall, link validity, and refusal correctness - and
+close the four checks carried over from the 11.2 calibration record.
+
+**What shipped**
+
+- `core/sage_answerability.py`: runs over an existing answer set (default
+  the 11.2 sheet, no new Sage chats).
+  - **citation precision/recall** - claims extracted with the 10.3 prompts;
+    every `[Theme · Month/Run …]` label resolves to its exact context block
+    and every `[Theme · Source · Date]` label to its exact article-evidence
+    entry before a support verdict. Uncited claims can inherit a cited
+    donor's citation (per-fact rule). Precision is over cited claims;
+    recall over all claims.
+  - **refusal accuracy** - deterministic classification of the
+    verified-absent rows. A corrective answer ("does not contain X;
+    rather, ...") is not miscounted; a limitation noted after a positive
+    answer is a partial answer, not a refusal.
+  - **link validity** - malformed URLs, placeholder labels (`[Link]`,
+    `[Theme · Month …]`), label reachability.
+  - **corpus-scope claims** - a stated archive/date-range window that
+    misses >31 days of the context's actual span (`n01`).
+  - **theme reachability** - a claim's evidence should sit under the theme
+    its label names (`m06`); heuristic, reported not gated.
+  - **first-appearance risk** - subject-only named tokens, scoped to the
+    date's own entry, so `t02` fires (earlier 2026-10-07) and `t16` does
+    not (ESM lineage is a different model).
+- CLI `--gate` / `--no-llm` / `--limit` / `--interval` / `--out`; audit
+  sheet at `scratch/answerability_11_3_audit.md`; snapshot
+  `app_settings.sage_answerability_latest`; infra failures excluded.
+- Tests: `tests/test_sage_answerability.py` (12, offline with an injected
+  judge).
+
+**Recorded run (2026-12-17).** Citation precision **0.908** (262 claims,
+gate ≥0.9 - passes narrowly), recall **1.000**, refusal accuracy
+**10/10 = 1.000**, label validity 0.996. The split is the finding:
+**rollup labels 0.973 / article labels 0.868** - specific
+`[Theme · Source · Date]` citations fail the 0.9 bar on their own
+(`retrieval-q10` cites the 2026-10-01 NVIDIA AI Blog entry for Earth-2
+claims, but that entry is about GPT-6 Astra). Deterministic flags:
+placeholder `n07`, corpus-scope `n01`, first-appearance `t02`, 80
+theme-reachability flags (heuristic). The audit is a **pre-verdict**;
+the unsupported/partial list needs a human spot check.
+
+**Files:** core/sage_answerability.py (new), tests/test_sage_answerability.py
+(new, 12); docs EVALUATION/ROADMAP_V2/SAGE; product roadmap 11.3 complete.
+
+---
+
 ## Decision: tracing backend — Langfuse Cloud (Hobby) *(2026-10)*
 
 > **Decision (2026-10): Langfuse Cloud (Hobby).** Alternatives recorded below for future reference; since instrumentation is OpenTelemetry-based, switching backends later means changing the exporter, not the code.
