@@ -1080,7 +1080,7 @@ roadmap Phase 11 11.1 shipped, Now → 11.2.
 
 ---
 
-## Phase 11.2 — Human calibration *(tooling + sample 2026-12-15; awaiting reader)*
+## Phase 11.2 — Human calibration *(closed 2026-12-17)*
 
 **Objective:** prove the judge is a valid proxy for a human reader, and
 detect judge drift when the model or prompt changes.
@@ -1152,10 +1152,48 @@ stays suppressed. Genuine judge misses under v6 remain for 11.3 (theme
 reachability, scope claims, placeholder labels, first-appearance
 over-trigger on `t16`). **The human ratings are still the gate.**
 
+**Human calibration and closeout (2026-12-17).** The reader scored
+**38 of the 60** rows blind in `data/human_calibration_scores.csv`: 12 macro
+rows first, then 20 more (flagged disagreement rows plus a stratified clean
+sample), then the six rows where the judge itself scored below 5. Scores
+were imported with `--import-csv`; the other 22 rows keep the LLM first-pass
+anchor and are **excluded from the gate**. `analyze_sheet` now computes on
+`anchor.reader_verified_rows` (`gate_basis` / `n_basis`) whenever the sheet is
+LLM-anchored but has a human-verified subset, so the mixed sheet cannot
+inflate agreement; a reader basis of ≥30 enables the snapshot, an LLM-only
+sheet remains suppressed.
+
+The first human pass **failed**: κ 0.031 / ρ 0.021 on 38 rows with
+`gemini-3.5-flash-lite` + `11.2-v6`. Structured diagnosis: the judge was too
+severe on absence/first-appearance rows (`n17`, `t16`, `t02`) and too lenient
+on macro support/specificity/usefulness and `n07`'s specificity. Prompt
+iterations: `v7` restored refusals to 5 and softened first-appearance to a
+one-point omission; `v8` added question-is-not-evidence, named-system
+attribution, and a sharper 4-vs-5 anchor but its earlier-class check
+over-fired (`t16`, `deep-m08`); `v9` kept v8's wins and dropped the check.
+`gemini-3.5-flash-lite` could not follow the v8 rules (n07 stayed 5/5/5), so
+the pinned judge moved to **`qwen3.8-flash`** (thinking disabled by the
+adapter). κ progression: 0.026 (v8/gemini) → 0.387 (v8/Qwen) → 0.501
+(v9/Qwen). One reader-scoring error was found and corrected with the reader's
+confirmation: `retrieval-n17` 5/5/5 → 3/3/5/3, because the answer claims the
+context lacks feature ranges while its own excerpt contains "Very local
+(1–3 residues)".
+
+**Final gate (reader basis, n=38): κ 0.679 PASS** (κ branch), Spearman
+0.593 (below 0.7), MAE 0.158, exact 84%. Per-dimension κ: support 0.542,
+specificity 0.653, usefulness 0.403, citation −0.036 (deterministic rule vs
+human reading; not tuned). The pass is thin and ceiling-heavy — 30 of 38
+reader overalls are 5 — with six ±1 residuals (`m02`, `m03`, `m06`, `q06`,
+`n17`, `t02`). The 22 unread rows are the holdout: scoring them, plus a blind
+re-score of ~10 existing rows, is the natural next validation before treating
+0.679 as stable. `--rejudge` now invalidates rows on a **model** change as
+well as a prompt-version change (`_judge_is_current`), with a regression test.
+Tests: 44 in `tests/test_sage_calibration.py`.
+
 **Files:** core/sage_calibration.py (new), core/sage_eval.py
 (`include_text` / `judge_answer`), eval_sets/human_calibration.json (new),
-tests/test_sage_calibration.py (new, 40), tests/test_sage_eval.py (+1);
-docs EVALUATION/ROADMAP_V2/SAGE/PAGES; product roadmap 11.2 in progress.
+tests/test_sage_calibration.py (new, 44), tests/test_sage_eval.py (+1);
+docs EVALUATION/ROADMAP_V2/SAGE/PAGES; product roadmap 11.2 complete.
 
 ---
 

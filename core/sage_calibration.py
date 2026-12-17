@@ -299,19 +299,36 @@ def _agreement(human: Sequence[Optional[int]], judge: Sequence[Optional[int]]) -
 
 
 def analyze_sheet(sheet: Dict) -> Dict:
-    """Compute per-dimension and overall judge-vs-human agreement."""
+    """Compute per-dimension and overall judge-vs-human agreement.
+
+    When the sheet is mixed (an ``llm_first_pass`` anchor plus a
+    ``reader_verified_rows`` subset), the gate is computed **only** on the
+    reader-verified rows.  LLM-anchored rows carry judge-like scores by
+    construction and would inflate agreement; they are excluded from the
+    basis even though they remain in the sheet.
+    """
     answers = sheet.get("answers") or []
+    anchor = sheet.get("anchor") or {}
+    anchor_type = anchor.get("type") or "unspecified"
+    reader_ids = set(anchor.get("reader_verified_rows") or [])
+    if anchor_type not in ("human", "unspecified") and reader_ids:
+        basis = [a for a in answers if a.get("id") in reader_ids]
+        gate_basis = "reader_verified_rows"
+    else:
+        basis = answers
+        gate_basis = "all_rows"
+
     dim_stats: Dict[str, Dict] = {}
     for dim in DIMENSIONS:
-        human = [(a.get("human") or {}).get(dim) for a in answers]
-        judge = [(a.get("judge") or {}).get(dim) for a in answers]
+        human = [(a.get("human") or {}).get(dim) for a in basis]
+        judge = [(a.get("judge") or {}).get(dim) for a in basis]
         dim_stats[dim] = _agreement(human, judge)
 
     human_overall = [
-        overall_score(a.get("human") or {}) for a in answers
+        overall_score(a.get("human") or {}) for a in basis
     ]
     judge_overall = [
-        overall_score(a.get("judge") or {}) for a in answers
+        overall_score(a.get("judge") or {}) for a in basis
     ]
     overall = _agreement(human_overall, judge_overall)
     # Paired scores: a human score with no judge score cannot calibrate
@@ -328,27 +345,30 @@ def analyze_sheet(sheet: Dict) -> Dict:
     enough = scored >= MIN_SCORED_ANSWERS
     gate_passed = enough and (kappa_ok or spearman_ok)
 
-    anchor = sheet.get("anchor") or {}
-    anchor_type = anchor.get("type") or "unspecified"
-    # Legacy sheets carry no anchor and were scored by a human reader.
-    human_validated = anchor_type in ("human", "unspecified")
+    # A gate computed on >= MIN_SCORED_ANSWERS reader-verified rows is a
+    # human calibration even when the rest of the sheet is LLM-anchored.
+    human_validated = anchor_type in ("human", "unspecified") or (
+        gate_basis == "reader_verified_rows" and enough
+    )
     judge_models = sorted({
         (a.get("judge") or {}).get("model")
-        for a in answers if (a.get("judge") or {}).get("model")
+        for a in basis if (a.get("judge") or {}).get("model")
     })
     prompt_versions = sorted({
         (a.get("judge") or {}).get("prompt_version")
-        for a in answers if (a.get("judge") or {}).get("prompt_version")
+        for a in basis if (a.get("judge") or {}).get("prompt_version")
     })
     return {
         "ran": True,
         "analyzed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "set_id": SET_ID,
+        "gate_basis": gate_basis,
+        "n_basis": len(basis),
         "n_total": len(answers),
         "n_scored": scored,
-        "n_unscored": len(answers) - scored,
+        "n_unscored": len(basis) - scored,
         "n_judge_failures": sum(
-            1 for a in answers
+            1 for a in basis
             if a.get("judge_failure") and not a.get("judge")
         ),
         "judge_models_seen": judge_models,
@@ -1122,11 +1142,10 @@ def analyze(path: Optional[Path] = None) -> Dict:
     if not sheet:
         raise FileNotFoundError(f"No calibration sheet at {path or SHEET_PATH}")
     result = analyze_sheet(sheet)
-    # Two reasons not to stamp a verdict into app_settings:
-    #  * no reader scores yet -- not a gate run at all;
-    #  * a non-human anchor (e.g. an LLM first pass) -- the numbers measure
-    #    judge-vs-rater agreement, not judge-vs-human calibration, and must
-    #    never be recorded as the 11.2 gate.
+    # Snapshot only when the gate is computed on human data: the whole
+    # sheet is human-anchored, or a reader-verified subset of at least
+    # MIN_SCORED_ANSWERS carries the gate.  An LLM-anchored pass is never
+    # stamped as the 11.2 gate.
     human_validated = result.get("human_validated", True)
     if not human_validated:
         result["snapshot_suppressed"] = True
@@ -1145,6 +1164,9 @@ def print_analysis(result: Dict) -> None:
     print("\nPhase 11.2 - human calibration")
     print(f"  scored {result['n_scored']}/{result['n_total']} answers "
           f"({result['n_judge_failures']} judge failures)")
+    if result.get("gate_basis") == "reader_verified_rows":
+        print(f"  gate basis: {result['n_basis']} reader-verified rows "
+              f"(of {result['n_total']} in the sheet; LLM-anchored rows excluded)")
     if result["n_scored"] == 0:
         print("  no reader scores yet - gate pending (use --next / --export-csv)")
     print(f"  judge model(s): {', '.join(result['judge_models_seen']) or '-'} "

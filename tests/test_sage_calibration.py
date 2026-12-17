@@ -376,6 +376,53 @@ def test_analyze_snapshots_human_validated_run(tmp_path):
     assert "snapshot_suppressed" not in result
 
 
+def test_analyze_sheet_gate_uses_reader_verified_basis():
+    """Mixed sheet: the gate is computed on reader rows only.
+
+    The 10 LLM-anchored rows would agree perfectly and inflate the gate;
+    the 30 reader rows carry a constant judge-vs-reader offset (kappa 0).
+    """
+    sheet = _sheet(40)
+    reader_ids = [a["id"] for a in sheet["answers"][:30]]
+    sheet["anchor"] = {"type": "llm_first_pass", "reader_verified_rows": reader_ids}
+    for a in sheet["answers"][:30]:
+        a["human"] = {d: 3 for d in DIMENSIONS}
+        a["judge"] = {d: 4 for d in DIMENSIONS}
+    result = analyze_sheet(sheet)
+    assert result["gate_basis"] == "reader_verified_rows"
+    assert result["n_basis"] == 30
+    assert result["n_scored"] == 30
+    assert result["overall"]["kappa"] == pytest.approx(0.0)
+    assert result["human_validated"] is True
+
+
+def test_analyze_sheet_reader_basis_below_minimum_is_not_validated():
+    sheet = _sheet(40)
+    reader_ids = [a["id"] for a in sheet["answers"][: MIN_SCORED_ANSWERS - 1]]
+    sheet["anchor"] = {"type": "llm_first_pass", "reader_verified_rows": reader_ids}
+    result = analyze_sheet(sheet)
+    assert result["gate_basis"] == "reader_verified_rows"
+    assert result["n_basis"] == MIN_SCORED_ANSWERS - 1
+    assert result["enough_scores"] is False
+    assert result["human_validated"] is False
+
+
+def test_analyze_snapshots_reader_verified_gate(tmp_path):
+    from core.sage_calibration import analyze
+
+    path = tmp_path / "sheet.json"
+    sheet = _sheet(MIN_SCORED_ANSWERS + 5)
+    reader_ids = [a["id"] for a in sheet["answers"][:MIN_SCORED_ANSWERS]]
+    sheet["anchor"] = {"type": "llm_first_pass", "reader_verified_rows": reader_ids}
+    save_sheet(sheet, path)
+    manager = _manager()
+    with patch("core.supabase_client.get_supabase_manager", return_value=manager):
+        result = analyze(path)
+    manager.upsert_app_setting.assert_called_once()
+    assert result["gate_basis"] == "reader_verified_rows"
+    assert "snapshot_suppressed" not in result
+
+
 def test_set_human_scores_updates_only_the_target(tmp_path):
     sheet = _sheet(2)
     assert set_human_scores(sheet, "q0", [5, 4, 4, 5], "clear") is True

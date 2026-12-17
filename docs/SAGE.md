@@ -460,23 +460,29 @@ All merge key-filtered from `config/custom_settings.json` (Supabase-backed).
   `app_settings.eval_ab_latest`. Validate the instrument with
   `--preset selfcheck`. Not yet the shipping rule — evaluation gate 8
   remains in force until Phase 11.4.
-- **Human calibration (Phase 11.2)**: `core.sage_calibration` generated
-  60 Sage answers (Qwen 3.8 Flash) and scores them on a 4-dimension 1–5
-  rubric. The pinned judge (`gemini-3.5-flash-lite`, prompt `11.2-v6`)
-  scores support/specificity/usefulness; citation validity is a
-  deterministic label-presence/reachability rule (`11.2-cite-v2`). v6
-  requires the judge to verify a claimed absence against the actual
-  context terms, checks earlier-dated entries on "first appeared" claims,
-  and applies a stable correct-refusal policy; cite-v2 ignores date-only
-  markers, allows single-label 5s, and scores label-free answers N/A.
-  The judge sees the full answer context; the reader gets a 12k excerpt
-  plus a citation checklist. Fill the reader scores (`--score` or CSV
-  export/import), `--fill-failures` to resume missing answers,
-  `--rejudge` to retry judge rows (paced; `--rejudge-interval`), and
-  `--analyze` for quadratic-weighted κ / Spearman. Gate: κ ≥0.6 or
-  Spearman ≥0.7 on ≥30 paired answers; an LLM anchor (`sheet.anchor`)
-  is reported but never snapshotted. Sheet:
-  `eval_sets/human_calibration.json`; snapshot:
+- **Human calibration (Phase 11.2, PASSED 2026-12-17 on the reader
+  basis)**: `core.sage_calibration` generated 60 Sage answers (Qwen 3.8
+  Flash) and scores them on a 4-dimension 1–5 rubric. The pinned judge is
+  **`qwen3.8-flash`, prompt `11.2-v9`**; it scores
+  support/specificity/usefulness, while citation validity is a
+  deterministic label-presence/reachability rule (`11.2-cite-v2`). The
+  prompt evolved through v6–v9 against reader findings: verify claimed
+  absences against the actual context terms (question text is not
+  evidence), treat publication vs archive-entry dates as a one-point
+  omission rather than a fabrication, restore correct refusals to 5,
+  require named-system attribution, and reserve 5 for an answer that is
+  concrete and grounded. cite-v2 ignores date-only markers, allows
+  single-label 5s, and scores label-free answers N/A.
+  A human reader scored **38 of 60 rows blind**; the gate is computed on
+  `anchor.reader_verified_rows` only (the other 22 retain the LLM
+  first-pass anchor and are excluded). Result: **κ 0.679 PASS** (κ branch),
+  ρ 0.593, MAE 0.158, exact 84% — thin and ceiling-heavy, with the 22
+  unread rows as holdout. Fill reader scores with `--score` or CSV
+  export/import, `--fill-failures` to resume missing answers, `--rejudge`
+  to retry judge rows (invalidates rows when the model or prompt changes;
+  paced via `--rejudge-interval`), and `--analyze` for quadratic-weighted
+  κ / Spearman. An LLM-only anchor is reported but never snapshotted.
+  Sheet: `eval_sets/human_calibration.json`; snapshot:
   `app_settings.sage_calibration_latest`.
 - **Citation-support evaluation gate (Phase 10.3, PASSED 2026-12-11)**:
   `python eval_citation_support.py` — 18 questions (8 macro + 10

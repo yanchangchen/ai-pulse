@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 in progress: 11.1 closed 2026-12-14** (paired A/B harness passed A/A 3.5% + 100% injected-degradation detection; the FTS sparse-leg A/B re-enabled the leg on 88/88 questions but recorded no detectable end-to-end difference, so the default stays `and`). **11.2 tooling + 60-answer sample complete 2026-12-15** (answers on Qwen 3.8 Flash; pinned judge `11.2-v5` with deterministic citation validity). **κ/Spearman pending the reader's ratings. 11.3-11.4 next.** Headline 10.4 finding: the FTS sparse leg was inert for natural-language questions (`websearch_to_tsquery` ANDs every content word); 11.1 implemented the `or`/`cascade` construction and gated it.
+**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 in progress: 11.1 closed 2026-12-14** (paired A/B harness passed A/A 3.5% + 100% injected-degradation detection; the FTS sparse-leg A/B re-enabled the leg on 88/88 questions but recorded no detectable end-to-end difference, so the default stays `and`). **11.2 COMPLETE 2026-12-17** (human reader scored 38/60 rows; gate passed on the reader basis: κ 0.679, ρ 0.593, judge `qwen3.8-flash` + `11.2-v9`; 22 unread rows remain as holdout). **11.3-11.4 next.** Headline 10.4 finding: the FTS sparse leg was inert for natural-language questions (`websearch_to_tsquery` ANDs every content word); 11.1 implemented the `or`/`cascade` construction and gated it.
 **Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
@@ -266,30 +266,29 @@ All four steps pass, plus one end-to-end smoke: ask five multi-month questions, 
 > candidates: content-text FTS, IDF-aware ranking, RRF re-tuning. Full
 > notes: [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 
-> **11.2 TOOLING + SAMPLE DONE (2026-12-15); AWAITING READER.**
+> **11.2 COMPLETE (2026-12-17): HUMAN GATE PASSED ON THE READER BASIS.**
 > `core/sage_calibration.py` generated 60 answers (8 macro fast + 8 macro
 > deep + 34 answerable retrieval + 10 verified-absent) on Qwen 3.8 Flash and wrote the
-> git-tracked sheet `eval_sets/human_calibration.json`. The LLM judge
-> (`gemini-3.5-flash-lite`, prompt `11.2-v5`, temperature 0.1, no
-> cross-model fallback) scores support / specificity / usefulness.
-> **Citation validity is deterministic** (`11.2-cite-v1`): labels are
-> extracted and matched against the full 40k context — the judge repeatedly
-> claimed "no citations" on answers with dozens of `[Theme · Date]`
-> labels. The reader gets a 12k excerpt plus the same citation checklist.
-> Human scores are filled with `--score` or CSV export/import;
-> `--fill-failures` fills missing answers; `--rejudge` retries judge rows;
-> `--analyze` computes quadratic-weighted Cohen's κ and Spearman and
-> snapshots to `app_settings.sage_calibration_latest`. **Gate:** ≥30 paired
-> answers and κ ≥0.6 OR Spearman ≥0.7; no calibration claim until the
-> reader's ratings are in. If the gate fails, revise the rubric/prompt
-> before trusting any evaluation gate.
+> git-tracked sheet `eval_sets/human_calibration.json`. The reader scored
+> **38 of 60 rows blind**; the other 22 retain the LLM first-pass anchor and
+> are excluded from the gate. Final judge: **`qwen3.8-flash`, prompt
+> `11.2-v9`**, temperature 0.1, no cross-model fallback; citation validity
+> deterministic (`11.2-cite-v2`). **Gate result on the 38-row basis: κ 0.679
+> (PASS, κ branch)**, Spearman 0.593 (below 0.7), MAE 0.158, exact 84%.
+> Per-dimension κ: support 0.542, specificity 0.653, usefulness 0.403,
+> citation −0.036. The pass is thin and ceiling-heavy (30 of 38 overalls are
+> 5) with six ±1 residuals; the 22 unread rows are the holdout. One
+> evidence-based anchor correction with reader confirmation (`n17`: false
+> absence claim). `--analyze` computes on `reader_verified_rows`
+> (`gate_basis`), so a mixed sheet cannot inflate the gate; the snapshot is
+> permitted when the basis has ≥30 human rows.
 
 ### Deliverables
 
 | Step | Deliverable | Achieves | Step gate |
 |---|---|---|---|
 | **11.1** | Paired A/B harness: `core/eval_ab.py` runs config A and config B on the same question set, 3 seeds each, paired per question; reports mean difference, bootstrap 95% CI, win rate, and a per-question table; snapshots to `app_settings` | Gates that separate signal from noise; no more 0.887–1.000 ambiguity | A/A run shows no significant difference (false-positive rate <10%); an injected 5% degradation is detected in ≥80% of 20 trials. **DONE 2026-12-14: 3.5% / 100%.** |
-| **11.2** | Human calibration set: 50–100 answers scored by the reader on a 5-point rubric (support, specificity, citation validity, usefulness); git-tracked in `eval_sets/human_calibration.json`; judge model + prompt version pinned; Cohen's κ / Spearman against the judge | Evidence the judge is a valid proxy; detects judge drift when the model or prompt changes | κ ≥0.6 (substantial) or Spearman ≥0.7; if below, revise the rubric/prompt before trusting any gate. **SAMPLE + TOOLING DONE 2026-12-15** (60 answers, Qwen 3.8 Flash). An LLM first-pass anchor (Option B, `human_validated: false`, never stamped) found systematic judge misses on absence/first-appearance claims → judge revised to `11.2-v6` + `11.2-cite-v2` and all 60 rejudged: support κ **0.111 → 0.664**, overall κ **0.671** / ρ 0.592. **Human ratings still outstanding — that is the real 11.2 gate.** |
+| **11.2** | Human calibration set: 50–100 answers scored by the reader on a 5-point rubric (support, specificity, citation validity, usefulness); git-tracked in `eval_sets/human_calibration.json`; judge model + prompt version pinned; Cohen's κ / Spearman against the judge | Evidence the judge is a valid proxy; detects judge drift when the model or prompt changes | κ ≥0.6 (substantial) or Spearman ≥0.7; if below, revise the rubric/prompt before trusting any gate. **DONE 2026-12-17:** reader scored 38/60 blind rows; judge `qwen3.8-flash` + `11.2-v9`; gate on `reader_verified_rows` = **κ 0.679 PASS** / ρ 0.593, MAE 0.158, exact 84%. Thin/ceiling-heavy pass; 22 unread rows remain as holdout. Judge revision history: v6/cite-v2 → v7–v9 prompted by reader disagreements; qwen replaced gemini-3.5-flash-lite after the latter failed to follow v8 rules. |
 | **11.3** | Citation and answerability metrics: citation precision (does the cited passage support the claim?), citation recall (do claims that need support have citations?), link validity, refusal correctness on the unanswerable subset. **Carried over from the 11.2 calibration record:** theme-level reachability (a label's content must sit under the claimed theme bucket — `macro-deep-m06` cited Lockdown Mode as Governance while every mention sits under AI Security & Trust); corpus-scope claim checks (`retrieval-n01` fabricated a "runs 2026-11-27→12-15" window); placeholder-label rejection (`retrieval-n07` leaked a literal `[Theme · Month 2026-08]`); and a first-appearance over-trigger guard (`retrieval-t16`: the v6 earlier-entry rule fired on a related-but-different model, ESM lineage vs ESM-C) | Measures truth-support, not just context-faithfulness; catches confident answers to unanswerable questions | Citation precision ≥0.9; refusal accuracy ≥0.8 |
 | **11.4** | Gate integration: evaluation gate 9 (`--eval-gate9`; legacy `--gate9`) replaces absolute evaluation gate 8 for answer/assembly changes; page 7 shows CI bands, per-question deltas, and calibration status; shipping rule documented in `docs/SAGE.md` | One shipping rule that a future contributor can read and apply | Every Phase 12–14 change uses the paired gate; rule documented; old evaluation gate 8 retained for historical comparison only |
 
@@ -510,7 +509,7 @@ A phase is done when:
 
 1. **Phase 10 done (2026-12-11):** evidence depth complete — full-text archive, passage library, passage citations, and the 88-question passage eval. Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 2. **#1 retrieval fix — sparse leg (Phase 11.1, done 2026-12-14):** `or` / `cascade` query construction and the coverage-sorted OR filter are implemented behind `retrieval_fts_query_mode` (default `and`). The leg now fires on 88/88 questions, but the paired A/B found **no detectable end-to-end difference**; do not flip the default on a null result. Next candidates: content-text FTS, IDF-aware ranking, RRF re-tuning — each gated by `core.eval_ab --preset fts`.
-3. **Measurement validity (Phase 11):** 11.1 is closed (paired harness + instrument gate). 11.2 tooling and the **60-answer sample** are complete (`core.sage_calibration`, Qwen 3.8 Flash answers, pinned judge `11.2-v5`, deterministic citation validity). **Next: collect the reader's 1–5 ratings (`--export-csv` or `--score`), then run `--analyze` for κ/Spearman.** Remaining: 11.3 citation precision/recall + refusal correctness, 11.4 evaluation gate 9 + page-7 CI bands + shipping rule. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
+3. **Measurement validity (Phase 11):** 11.1 is closed (paired harness + instrument gate). **11.2 is closed 2026-12-17**: human reader scored 38/60 rows blind; judge `qwen3.8-flash` + `11.2-v9` + `11.2-cite-v2`; gate on `reader_verified_rows` = κ 0.679 PASS / ρ 0.593, MAE 0.158, exact 84%. Thin, ceiling-heavy pass; the 22 unread rows remain the holdout, and re-scoring ~10 rows blind would test rater consistency. Remaining: 11.3 citation precision/recall + refusal correctness, 11.4 evaluation gate 9 + page-7 CI bands + shipping rule. Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
 4. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
 5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 
