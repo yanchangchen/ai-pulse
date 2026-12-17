@@ -361,9 +361,9 @@ class GatewayJudgeLLM:
     Judges call ``.generate(prompt, temperature, max_tokens, event_sink)``
     and expect raw text back, or ``LLMClientError``.  Routing through the
     gateway gives the judges per-model health tracking, retries, an
-    ordered Gemini-first fallback chain, and provenance — so a Qwen Cloud
-    quota outage no longer disables the LLM judges (previously they were
-    wired to the legacy ``LLMClient``).
+    ordered DeepSeek-first fallback chain (Gemini last), and provenance —
+    so a single provider's quota or outage no longer disables the LLM
+    judges (previously they were wired to the legacy ``LLMClient``).
 
     Deterministic fallback is disabled end-to-end: a rule-based substitute
     for a judge verdict is meaningless, so total failure raises
@@ -373,7 +373,7 @@ class GatewayJudgeLLM:
     ``model_key`` optionally pins the adapter (and everything that shares
     it, including keyword suggestions) to ONE gateway model for the whole
     evaluation, so judge scores stay comparable across runs.  ``None``
-    keeps the gateway's default Gemini-first routing chain.
+    keeps the gateway's default DeepSeek-first routing chain.
     """
 
     def __init__(self, label: str = "judge", model_key: Optional[str] = None):
@@ -436,8 +436,8 @@ def _gateway_has_providers() -> bool:
 
     Used to degrade an evaluation to deterministic-only judges when no LLM
     backend is wired up (missing API keys), replacing the old quota
-    gate — with Gemini-first EVALUATE routing, a Qwen Cloud quota outage
-    no longer means the LLM judges can't run.
+    gate — with DeepSeek-first EVALUATE routing, one provider's quota
+    outage no longer means the LLM judges can't run.
     """
     try:
         from core.ai_gateway.gateway import get_gateway
@@ -2004,9 +2004,9 @@ def _execute_judges_and_build_report(
     today's behaviour exactly.
     """
     quota_exceeded_before = LLMClient.is_quota_exceeded()
-    # LLM judges route through the Model Gateway (Gemini-first EVALUATE
-    # policy), so a Qwen Cloud quota outage no longer disables them — only a
-    # gateway with zero configured providers does.
+    # LLM judges route through the Model Gateway (DeepSeek-first EVALUATE
+    # policy), so one provider's quota or outage no longer disables them —
+    # only a gateway with zero configured providers does.
     gateway_ready = (
         _gateway_has_providers() if judge_selection in ("all", "llm") else False
     )

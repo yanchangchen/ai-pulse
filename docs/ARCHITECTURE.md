@@ -206,14 +206,28 @@ The gateway routes each task type to a primary model with an ordered fallback ch
 
 | Task | Primary | Fallback 1 | Fallback 2 | Fallback 3 | Deterministic |
 |---|---|---|---|---|---|
-| categorise | gemini-3.5-flash-lite | gemini-3.8-flash | qwen3.8-flash | — | Yes |
-| extract | gemini-3.5-flash-lite | gemini-3.8-flash | qwen3.8-flash | — | Yes |
+| categorise | deepseek-v4.1-flash | qwen3.8-flash | gemini-3.8-flash | — | Yes |
+| extract | deepseek-v4.1-flash | qwen3.8-flash | gemini-3.8-flash | — | Yes |
 | summarise | qwen3.8-flash | gemini-3.6-flash | gemini-3.8-flash | — | Yes |
 | synthesise | qwen3.8-flash | gemini-3.6-flash | gemini-3.8-flash | — | Yes |
 | project | qwen3.8-flash | gemini-3.6-flash | gemini-3.8-flash | — | Yes |
-| evaluate | gemini-3.5-flash-lite | gemini-3.8-flash | qwen3.8-flash | — | No |
+| evaluate | deepseek-v4.1-flash | qwen3.8-flash | gemini-3.8-flash | — | No |
 | sage_chat | qwen3.8-flash | gemini-3.6-flash | gemini-3.8-flash | — | No |
 | embedding | gemini-embedding-001 (default) / cloudflare-bge-base-en-v1.5 | — | — | — | No |
+
+> **Judge/mechanical-model swap (2026-12-17):** `gemini-3.5-flash-lite`
+> was the primary for categorise/extract/evaluate. When the Gemini free
+> tier's quota was exhausted, those primaries moved to
+> **`deepseek-v4.1-flash`** (served by the same QwenCloud OpenAI-compatible
+> endpoint, `enable_thinking` off), with `qwen3.8-flash` as the first
+> fallback and `gemini-3.8-flash` last. On the 11.2 v9 calibration judge
+> prompt, DeepSeek tracked the calibrated Qwen scores (n07: 3/3/4 vs
+> Qwen 3/2/4; m04: 4/5/4 vs 4/5/5) at ~1.3s vs ~2.4s, while
+> `deepseek-v4-flash-0731` was too lenient (5/5/5 on n07) and is not used.
+> The 11.2 human calibration was measured with `qwen3.8-flash`; the
+> evaluate chain keeps Qwen as the first fallback for that reason.
+> `gemini-3.5-flash-lite` remains registered (and selectable on the
+> Quality Evaluation page) but no task routes to it.
 
 > **Embedding provider note (2026-11):** two embedding routes are registered —
 > `gemini-embedding-001` (default) and **Option A — Cloudflare Workers AI**

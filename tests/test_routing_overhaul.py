@@ -31,17 +31,19 @@ class TestRoutingPolicies:
         policy = gw._get_routing_policy(TaskType.PROJECT)
         assert policy["primary"] == "qwen3.8-flash"
 
-    def test_categorise_primary_is_gemini(self):
-        """Categorise tasks should keep Gemini flash-lite as primary (lightweight)."""
+    def test_categorise_primary_is_deepseek(self):
+        """Categorise runs on DeepSeek (cheap), with Qwen then Gemini behind it."""
         gw = ModelGateway()
         policy = gw._get_routing_policy(TaskType.CATEGORISE)
-        assert policy["primary"] == "gemini-3.5-flash-lite"
+        assert policy["primary"] == "deepseek-v4.1-flash"
+        assert policy["fallback"][0] == "qwen3.8-flash"
 
-    def test_extract_primary_is_gemini(self):
-        """Extract tasks should keep Gemini flash-lite as primary (lightweight)."""
+    def test_extract_primary_is_deepseek(self):
+        """Extract runs on DeepSeek (cheap), with Qwen then Gemini behind it."""
         gw = ModelGateway()
         policy = gw._get_routing_policy(TaskType.EXTRACT)
-        assert policy["primary"] == "gemini-3.5-flash-lite"
+        assert policy["primary"] == "deepseek-v4.1-flash"
+        assert policy["fallback"][0] == "qwen3.8-flash"
 
     def test_summarise_fallback_includes_gemini(self):
         """Gemini should appear in the fallback chain for summarise."""

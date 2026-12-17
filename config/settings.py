@@ -258,11 +258,12 @@ EVALUATION_MAX_RUNS: int = 7
 # Judge model selection for LLM-as-judge evaluations.  Keys are Model
 # Gateway registry keys; the Quality Evaluation page lets the user pin
 # every judge call to ONE model so scores stay comparable across runs.
-# "Auto" (no pin) uses the gateway's default Gemini-first routing chain.
+# "Auto" (no pin) uses the gateway's default DeepSeek-first routing chain.
 EVALUATION_JUDGE_MODELS: dict[str, str] = {
-    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
-    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "deepseek-v4.1-flash": "DeepSeek V4.1 Flash (Qwen Cloud)",
     "qwen3.8-flash": "Qwen 3.8 Flash (Qwen Cloud)",
+    "gemini-3.8-flash": "Gemini 3.8 Flash",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
 }
 # How often the WeeklyEvaluator background thread wakes up to check whether
 # it should run (seconds).  1 hour is plenty — evaluations are weekly.
@@ -290,7 +291,7 @@ EVAL_FAITHFULNESS_ARTICLE_BUDGET: int = 6000
 # the judge only the oldest narrative and systematically scored recent
 # citations as unsupported (the live baseline sat at ~0.31 while the
 # controlled gates — which patch this to 60k — scored 0.9+).  The guard and
-# gate8 need a trustworthy signal; judging cost stays cheap (flash-lite).
+# gate8 need a trustworthy signal; judging cost stays cheap (flash-class).
 EVAL_SAGE_CONTEXT_CHARS: int = 60000
 EVAL_OVERLAP_TEXT_CHARS: int = 1500
 

@@ -453,7 +453,7 @@ with st.container():
                 "Pin every LLM judge call (categoriser, faithfulness, uniqueness, and "
                 "keyword suggestions) to ONE model so scores stay comparable across "
                 "evaluations — no cross-model fallback mid-run. 'Auto' uses the "
-                "gateway's default Gemini-first routing chain."
+                "gateway's default DeepSeek-first routing chain."
             ),
             key="cfg_judge_model",
         )

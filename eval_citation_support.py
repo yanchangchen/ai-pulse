@@ -5,7 +5,7 @@ questions + 10 entity/number questions from the retrieval set, extracts the
 atomic factual claims each reply makes WITH its citation as written, resolves
 every citation to the exact evidence the reply saw (passage excerpt / teaser
 brief / Tier-2 brief / Tier-3 rollup), and judges claim-vs-cited-evidence
-support through the gateway EVALUATE route (Gemini flash-lite first).
+support through the gateway EVALUATE route (DeepSeek-first).
 
 Definitions (conservative; tightened by the 2026-12-11 human check — a
 supported claim must also bear on the question, not merely be backed):
@@ -657,7 +657,7 @@ def write_audit_sheet(sample: List[Dict], results: Dict, path: str) -> None:
         "# Phase 10.3 citation-support audit — human check sheet",
         "",
         f"Generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} by "
-        "`eval_citation_support.py` (judge pre-verdicts; Gemini-first EVALUATE route).",
+        "`eval_citation_support.py` (judge pre-verdicts; DeepSeek-first EVALUATE route).",
         "",
         "**Gate:** citation-support rate ≥0.9 on 50 human-checked claims "
         "(ROADMAP_V2 §10.3). Rate = `supported` / audited; `partial` and "

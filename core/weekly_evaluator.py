@@ -156,9 +156,9 @@ class WeeklyEvaluator:
             cls.update_status("idle")
             return
 
-        # Judges route through the Model Gateway (Gemini-first EVALUATE
-        # policy) — a Qwen Cloud quota outage no longer blocks evaluation, but
-        # a gateway with zero providers does.
+        # Judges route through the Model Gateway (DeepSeek-first EVALUATE
+        # policy) — one provider's quota or outage no longer blocks
+        # evaluation, but a gateway with zero providers does.
         if not _gateway_has_providers():
             logger.info("Weekly evaluator: Model Gateway has no providers, skipping.")
             cls.update_status("idle")

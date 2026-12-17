@@ -109,6 +109,20 @@ class ModelGateway:
                     "priority": 1,
                     "context_window": 1_000_000,
                 },
+                # DeepSeek served through the same QwenCloud
+                # OpenAI-compatible endpoint (2026-12-17, after the Gemini
+                # free tier ran out).  Preferred for the mechanical tasks
+                # (categorise/extract) and the judges: on the 11.2 v9 judge
+                # prompt it tracks the calibrated qwen3.8-flash scores at
+                # lower latency, while deepseek-v4-flash-0731 is too lenient.
+                "deepseek-v4.1-flash": {
+                    "provider": "qwen",
+                    "model": "deepseek-v4.1-flash",
+                    "tasks": ["categorise", "extract", "evaluate"],
+                    "cost_class": "low",
+                    "priority": 1,
+                    "context_window": 1_000_000,
+                },
                 # Dense embeddings (Phase 3).  gemini-embedding-001 is a
                 # single embedding-only model — it never serves generation
                 # tasks, and generation models never serve embeddings.
@@ -132,18 +146,18 @@ class ModelGateway:
             },
             "routing_policies": {
                 "categorise": {
-                    "primary": "gemini-3.5-flash-lite",
+                    "primary": "deepseek-v4.1-flash",
                     "fallback": [
-                        "gemini-3.8-flash",
                         "qwen3.8-flash",
+                        "gemini-3.8-flash",
                     ],
                     "deterministic_fallback": True,
                 },
                 "extract": {
-                    "primary": "gemini-3.5-flash-lite",
+                    "primary": "deepseek-v4.1-flash",
                     "fallback": [
-                        "gemini-3.8-flash",
                         "qwen3.8-flash",
+                        "gemini-3.8-flash",
                     ],
                     "deterministic_fallback": True,
                 },
@@ -171,17 +185,17 @@ class ModelGateway:
                     ],
                     "deterministic_fallback": True,
                 },
-                # LLM-as-judge evaluation: Gemini-first (a Qwen Cloud quota
-                # outage must not disable the quality judges), Qwen Cloud as
-                # fallback, and NO deterministic fallback — a rule-based
-                # substitute for a judge verdict is meaningless, so total
-                # failure surfaces to the evaluator, which excludes the
-                # sample and counts it in raw_metrics.
+                # LLM-as-judge evaluation: DeepSeek-first (Gemini's free tier is
+                # rate-limited), Qwen as fallback, Gemini last, and NO
+                # deterministic fallback — a rule-based substitute for a
+                # judge verdict is meaningless, so total failure surfaces to
+                # the evaluator, which excludes the sample and counts it in
+                # raw_metrics.
                 "evaluate": {
-                    "primary": "gemini-3.5-flash-lite",
+                    "primary": "deepseek-v4.1-flash",
                     "fallback": [
-                        "gemini-3.8-flash",
                         "qwen3.8-flash",
+                        "gemini-3.8-flash",
                     ],
                     "deterministic_fallback": False,
                 },

@@ -45,13 +45,14 @@ def _result(value, method="llm", status="success", error=None):
 
 
 class TestEvaluateRouting:
-    def test_evaluate_policy_is_gemini_first(self):
+    def test_evaluate_policy_is_deepseek_first(self):
         gw = ModelGateway()
         policy = gw._get_routing_policy(TaskType.EVALUATE)
-        assert policy["primary"] == "gemini-3.5-flash-lite"
+        assert policy["primary"] == "deepseek-v4.1-flash"
+        # Gemini stays in the chain as the last resort.
         assert "gemini-3.8-flash" in policy["fallback"]
-        # Qwen remains in the chain as a fallback.
-        assert "qwen3.8-flash" in policy["fallback"]
+        # Qwen (the 11.2-calibrated judge) remains the first fallback.
+        assert policy["fallback"][0] == "qwen3.8-flash"
 
     def test_evaluate_has_no_deterministic_fallback(self):
         gw = ModelGateway()
@@ -136,10 +137,11 @@ class TestPreferredModelPinning:
             preferred_model="does-not-exist",
         )
         result = asyncio.run(gw.execute(req))
-        # Default EVALUATE chain is Gemini-first, so the Gemini fake serves.
+        # DeepSeek is the primary but is absent from this fake provider set,
+        # so the first configured fallback (Qwen) serves.
         assert result.is_success()
-        assert gemini.calls >= 1
-        assert result.provenance.provider == "google"
+        assert qwen.calls >= 1
+        assert result.provenance.provider == "qwen"
 
     def test_no_preference_keeps_full_chain(self):
         import asyncio
@@ -152,8 +154,8 @@ class TestPreferredModelPinning:
         )
         result = asyncio.run(gw.execute(req))
         assert result.is_success()
-        assert gemini.calls == 1
-        assert qwen.calls == 0
+        assert qwen.calls == 1
+        assert gemini.calls == 0
 
 
 # ---------------------------------------------------------------------------

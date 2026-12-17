@@ -7,8 +7,9 @@ The evaluation suite (`core/evaluator.py`) runs **7 automated checks** to ensure
 ## Execution Architecture
 
 - **3 Concurrent LLM Judges**: Run inside a `ThreadPoolExecutor` (3 workers), each routed
-  through the **Model Gateway** (`TaskType.EVALUATE` — Gemini-first, Qwen Cloud fallback,
-  no deterministic fallback), so a Qwen Cloud quota outage no longer disables them:
+  through the **Model Gateway** (`TaskType.EVALUATE` — DeepSeek-first, Qwen Cloud then
+  Gemini fallback, no deterministic fallback), so a single provider's quota outage no
+  longer disables them:
   - *Categoriser Judge* (fresh theme re-classification sample)
   - *Faithfulness Judge* (fact-checking summary claims against source articles)
   - *Uniqueness Judge* (pairwise summary overlap across themes and runs)
