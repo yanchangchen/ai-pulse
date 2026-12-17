@@ -1536,7 +1536,7 @@
         "specificity": 5,
         "citation_validity": 4,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "First time seeing that prediction analysis. This could be useful"
       }
     },
     {
@@ -1595,7 +1595,7 @@
         "specificity": 3,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "Why does it use early 2026 and late 2026, this is unclear given that this is at most a 6 month archive."
       }
     },
     {
@@ -1823,7 +1823,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 4,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "You should say \" SOCI index on DLAMI and DLC\" as the answer."
       }
     },
     {
@@ -1917,7 +1917,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "Great that it points out uncertainity in the on the size of context window."
       }
     },
     {
@@ -2003,7 +2003,7 @@
         "specificity": 3,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "Should say the latest annual survey in 2026 instead of just the latest which is vague."
       }
     },
     {
@@ -2101,7 +2101,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "good upfront saying there is no evidence."
       }
     },
     {
@@ -2144,7 +2144,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "good it states what it says and not try to extraplate if not stated explicitly."
       }
     },
     {
@@ -2277,7 +2277,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 4,
-        "notes": "reader-verified 2026-12-17"
+        "notes": "missing the \"My read on this\""
       }
     },
     {
@@ -2457,11 +2457,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 4,
-        "specificity": 3,
-        "citation_validity": 3,
-        "usefulness": 4,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "support": 3,
+        "specificity": 2,
+        "citation_validity": 5,
+        "usefulness": 3,
+        "notes": "The evidence was not clear it was cybersecurity testing. It only said Irregular is an independent testing company. It could also situate this with a date that Simon Willison reported this in August 2028."
       }
     },
     {
@@ -2504,11 +2504,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 2,
-        "specificity": 4,
+        "support": 5,
+        "specificity": 5,
         "citation_validity": 5,
-        "usefulness": 2,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "usefulness": 5,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2728,11 +2728,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 2,
-        "specificity": 3,
-        "citation_validity": 5,
-        "usefulness": 2,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "support": 4,
+        "specificity": 5,
+        "citation_validity": 3,
+        "usefulness": 5,
+        "notes": "Since there are two dates state both It was published in Oct 7 Hugging face blog. And appeared in the archve in 12 Oct 2026"
       }
     },
     {
@@ -3010,7 +3010,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -3477,10 +3477,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 3,
-        "citation_validity": null,
-        "usefulness": 4,
-        "notes": "LLM-anchor (Option B): citation validity N/A per cite-v2 (label-free answer)"
+        "specificity": 5,
+        "citation_validity": 5,
+        "usefulness": 5,
+        "notes": "good upfront say n id there is no data"
       }
     },
     {
@@ -3770,11 +3770,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 4,
-        "specificity": 3,
-        "citation_validity": null,
-        "usefulness": 4,
-        "notes": "LLM-anchor (Option B): citation validity N/A per cite-v2 (label-free answer)"
+        "support": 5,
+        "specificity": 5,
+        "citation_validity": 5,
+        "usefulness": 5,
+        "notes": "no evidence and so correctlt stated."
       }
     }
   ],
@@ -4146,9 +4146,25 @@
       "retrieval-n14",
       "retrieval-n16",
       "retrieval-n23",
-      "retrieval-q09"
+      "retrieval-q09",
+      "retrieval-n07",
+      "retrieval-n17",
+      "retrieval-t02",
+      "retrieval-t16",
+      "unanswerable-u05",
+      "unanswerable-u13"
     ],
     "reader_verified_at": "2026-12-17",
-    "reader_verified_note": "32 rows reader-scored in the blind CSV and imported. On these rows the judge scores overall 5 everywhere; kappa is 0 by definition (zero judge variance) and Spearman undefined. Not a gate verdict: the sample is near-ceiling and excludes the flagged disagreement rows."
+    "reader_verified_note": "38 rows reader-scored. Gate evaluated on this subset only; not a human-validated sheet (22 rows still LLM anchor).",
+    "reader_basis_result": {
+      "n": 38,
+      "kappa": 0.0306,
+      "spearman": 0.0208,
+      "mae": 0.3684,
+      "exact_agreement": 0.7105,
+      "verdict": "fail",
+      "basis": "reader_verified_rows only; 22 sheet rows remain llm_first_pass and are excluded",
+      "note": "Both raters show variance; kappa/rho near zero. Judge is lenient on macro support/specificity/usefulness and on n07, severe on absence/first-appearance rows n17/t16, severe by one on refusals u05/u13 and t02. Prompt revision (v7) required before a gate can pass."
+    }
   }
 }
