@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from core.sage_calibration import (
+    CALIBRATION_JUDGE_MODEL,
     CALIBRATION_PROMPT_VERSION,
     DIMENSIONS,
     KAPPA_MIN,
@@ -265,7 +266,7 @@ def _sheet(n=30, human_shift=0, judge_failure_every=0):
     for i in range(n):
         human = {d: 3 for d in DIMENSIONS}
         judge = {d: 3 + human_shift for d in DIMENSIONS}
-        judge["model"] = "gemini-3.5-flash-lite"
+        judge["model"] = CALIBRATION_JUDGE_MODEL
         judge["prompt_version"] = CALIBRATION_PROMPT_VERSION
         if judge_failure_every and i % judge_failure_every == 0:
             judge = None
@@ -600,3 +601,21 @@ def test_rejudge_skips_current_version_and_preserves_score_on_failure(tmp_path):
     loaded = load_sheet(path)
     assert loaded["answers"][0]["judge"]["support"] == 3
     assert loaded["answers"][0]["judge_failure"] == "infra_error"
+
+
+def test_rejudge_reruns_when_judge_model_changes(tmp_path):
+    """A model swap invalidates rows even at the same prompt version."""
+    path = tmp_path / "sheet.json"
+    sheet = _sheet(2)
+    sheet["answers"][0]["judge"]["model"] = "some-older-model"
+    save_sheet(sheet, path)
+    new_judge = {d: 4 for d in DIMENSIONS}
+    new_judge["model"] = CALIBRATION_JUDGE_MODEL
+    new_judge["prompt_version"] = CALIBRATION_PROMPT_VERSION
+    with patch("core.sage_calibration.score_calibration_answer",
+               return_value=(new_judge, None)) as judge:
+        rejudge_sheet(path, interval=0)
+    # Only the stale-model row is rejudged; the current-model row is kept.
+    assert judge.call_count == 1
+    loaded = load_sheet(path)
+    assert loaded["answers"][0]["judge"]["model"] == CALIBRATION_JUDGE_MODEL

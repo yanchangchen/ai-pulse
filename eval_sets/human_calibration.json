@@ -20,14 +20,14 @@
     }
   },
   "judge": {
-    "model_key": "gemini-3.5-flash-lite",
-    "prompt_version": "11.2-v6",
+    "model_key": "qwen3.8-flash",
+    "prompt_version": "11.2-v9",
     "temperature": 0.1,
     "evidence_chars": 40000,
     "generated_at": "2026-12-15T03:40:33Z",
-    "rejudged_at": "2026-12-15T08:43:42Z",
-    "last_rejudge_targets": 42,
-    "last_rejudge_updated": 42,
+    "rejudged_at": "2026-12-17T07:53:26Z",
+    "last_rejudge_targets": 60,
+    "last_rejudge_updated": 60,
     "citation_rule_version": "11.2-cite-v2"
   },
   "questions": [
@@ -379,10 +379,10 @@
       "context_chars": 36220,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately synthesizes the evolution of frontier model releases from May to October 2026 using specific details, dates, and model names provided directly in the evidence context.",
+        "rationale": "The answer accurately synthesizes the chronological evolution from May to October using specific model names and dates from the evidence, though it slightly overstates the 'commoditization' narrative in July by omitting the concurrent severe containment failures mentioned in the August rollup context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -391,8 +391,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -441,7 +441,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately, specifically, and thoroughly tracks the evolution of frontier model releases from May to October 2026 using the provided context.",
+        "rationale": "The answer accurately synthesizes the chronological evolution from May to October 2026 using specific model names, dates, and technical details (e.g., parameter counts, benchmark scores) directly supported by the evidence context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -450,8 +450,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -525,10 +525,10 @@
       "context_chars": 36881,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 3,
         "specificity": 5,
-        "usefulness": 5,
-        "rationale": "The answer provides a fully supported, highly specific, and directly useful chronological trace of agentic coding tools from June to September 2026, perfectly matching the provided evidence.",
+        "usefulness": 4,
+        "rationale": "The answer is highly specific and useful, but it contains a factual error regarding the date of Anthropic's 'Managed Agents' pattern (stating June 1st when evidence places the formalization in August) and attributes the 'brain/hands' separation to Anthropic in June while the evidence shows AWS Bedrock AgentCore was the primary infrastructure move in June with Anthropic's pattern appearing later.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -537,8 +537,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -636,10 +636,10 @@
       "context_chars": 39531,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides a well-structured, factually accurate, and highly specific chronological trace of agentic coding tools from June to September 2026, fully supported by the provided evidence.",
+        "rationale": "The answer accurately traces the arc using specific evidence from June to September 2026, correctly attributing key developments like Anthropic's auto-mode default and OpenAI's Agents API; however, it slightly overstates the 'security-first' narrative for June by implying security was a primary driver then (evidence shows June focused on architectural decoupling and cost/efficiency, with security ",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -648,8 +648,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -754,7 +754,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately and specifically details major AI governance shifts since May 2026, drawing directly from the provided evidence context with concrete examples.",
+        "rationale": "The answer accurately synthesizes the provided evidence with precise dates, names, and figures, directly addressing the question's scope regarding governance shifts since May 2026 without unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -763,8 +763,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -817,7 +817,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides a fully supported, highly specific, and directly useful overview of major AI governance shifts since May 2026, accurately reflecting the provided text.",
+        "rationale": "The answer accurately synthesizes the provided evidence into a coherent narrative of governance shifts, citing specific dates, entities (APRA, Illinois, Anthropic, EU AI Act), and policy changes without hallucination or unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -826,8 +826,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -913,10 +913,10 @@
       "context_chars": 37003,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides a fully supported, highly specific, and directly useful overview of how enterprise AI adoption shifted between July and October 2026 based entirely on the provided evidence.",
+        "rationale": "The answer accurately synthesizes the shift from July's scale-focused metrics to October's ROI and governance focus using specific evidence (Samsung, Elastic, Sterling), though it slightly overstates the 'security standardization' emphasis in October compared to the provided context which highlights it more in September.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -925,8 +925,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1000,10 +1000,10 @@
       "context_chars": 40238,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides a fully supported, specific, and directly useful overview of how enterprise AI discussions evolved from volume metrics in July to rigorous cost governance and ROI in October, matching the provided evidence.",
+        "rationale": "The answer accurately synthesizes the shift from volume metrics to cost governance using specific evidence (token growth, Nvidia deal, Anthropic revenue, Elastic ROI), though it slightly overstates the 'volume-based' characterization of July by ignoring concurrent regulatory/security friction mentioned in the macro summary.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1012,8 +1012,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1071,10 +1071,10 @@
       "context_chars": 35288,
       "generation_failure": null,
       "judge": {
-        "support": 5,
-        "specificity": 5,
-        "usefulness": 5,
-        "rationale": "The answer provides a well-supported, highly specific, and directly useful comparison of hardware and compute constraint evolution between May and November 2026, accurately drawing on the provided wiki context and naming specific chips, events, and regulatory shifts.",
+        "support": 3,
+        "specificity": 4,
+        "usefulness": 4,
+        "rationale": "The answer accurately captures the shift from technical efficiency to geopolitical/governance constraints using specific evidence (Jalapeño, MTIA 300, NVIDIA crisis), but it misattributes the cause of Jensen Huang's resignation in November (citing espionage allegations when later evidence clarifies personal conduct/resolution) and omits key hardware performance leaps like Vera Rubin that occurred ",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1083,8 +1083,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1134,10 +1134,10 @@
       "context_chars": 36812,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately compares hardware and compute constraint evolution between May and November 2026 using specific evidence from the context, including architectural efficiency, vertical integration, and governance risks.",
+        "rationale": "The answer accurately synthesizes the evolution from technical/physical constraints in May to governance/geopolitical ones in November using specific evidence; it slightly overstates the 'resignation' as a permanent state by omitting the Nov 23-24 reinstatement mentioned in the context, but correctly identifies the resulting instability and compliance risks.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1146,8 +1146,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1201,10 +1201,10 @@
       "context_chars": 33487,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer comprehensively details AI security threats and defenses between June and October 2026, citing specific incidents like OpenAI's Hugging Face breach, Meta's agent exploit, and defenses such as Lockdown Mode and NVIDIA's framework, fully backed by the evidence.",
+        "rationale": "The answer accurately synthesizes the evidence with high specificity and utility, but slightly overstates support by attributing 'zero-trust architectures enforced via CI/CD' to the June-October period generally, whereas the evidence places this specific enforcement shift in September (outside the primary June pivot narrative) and attributes the October NVIDIA framework to 'disciplined engineering",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1213,8 +1213,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1295,7 +1295,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides a detailed, fully supported account of AI security threats and defenses between June and October 2026, citing specific incidents, tools, and industry responses directly from the evidence.",
+        "rationale": "The answer accurately synthesizes the provided evidence into a coherent narrative of threats and defenses from June to October 2026, citing specific incidents (Meta breach, OpenAI/Hugging Face intrusion, CVE-2026-LGTM) and defensive shifts (Lockdown Mode, zero-trust architectures) with precise dates and details directly supported by the context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1304,8 +1304,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1418,7 +1418,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately synthesizes the chronological trajectory of AI-assisted software engineering from the evidence, citing precise phases, dates, and architectural shifts.",
+        "rationale": "The answer accurately synthesizes the chronological evolution from experimental tools to hardened infrastructure using specific dates, model names (Gemini Spark, Claude Opus 4.8, Mellum2), and architectural shifts (microVM isolation, auto mode, dynamic routing) directly supported by the evidence context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1427,8 +1427,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1514,10 +1514,10 @@
       "context_chars": 38052,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately synthesizes the evolution of AI-assisted software engineering across the archive into structured phases with specific details, dates, and tool names.",
+        "rationale": "The answer accurately synthesizes the chronological evolution from the evidence with high specificity (naming Bedrock AgentCore, Mellum2, Copilot Fusion, Freehand, etc.), though it slightly overstates the 'experimental' nature of early phases given the June evidence already describes production infrastructure.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1526,8 +1526,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1573,10 +1573,10 @@
       "context_chars": 37440,
       "generation_failure": null,
       "judge": {
-        "support": 5,
-        "specificity": 5,
-        "usefulness": 5,
-        "rationale": "The answer accurately states that reasoning-model benchmarks first appeared in May 2026 and traces their progression through specialized benchmarks and efficiency metrics using exact details from the text.",
+        "support": 3,
+        "specificity": 4,
+        "usefulness": 4,
+        "rationale": "The answer correctly identifies the May 2026 start date and key late-year benchmarks (ASTRA-bench, Terminal-Bench) but misattributes the 'specialized scientific' shift to mid-2026 when the evidence places Claude Science in July and Hydrogen-1.0 in November, and it omits the significant October/November reasoning model releases (Gemini 4 Argon/Carbon) that define the progression.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1585,8 +1585,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1632,10 +1632,10 @@
       "context_chars": 39391,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately states that reasoning-model benchmarks are not explicitly tracked as first appearing in May 2026, details the shift toward agentic reliability, and traces the progression of evaluation standards through specific benchmarks and metrics mentioned in the evidence.",
+        "rationale": "The answer correctly identifies the May 2026 pivot and traces the progression through specific benchmarks (PutnamBench, Terminal-Bench-Sci, LiveBench) with accurate dates and metrics from the evidence, though it slightly overstates the 'first appearance' correction by implying no earlier benchmark mentions exist when the question asks for the archive's first appearance of reasoning-model benchmark",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1644,8 +1644,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1690,7 +1690,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies DiffusionGemma as the diffusion-based language model claiming 4x faster generation, fully supported by the evidence.",
+        "rationale": "The answer correctly identifies DiffusionGemma as the model claiming 4x faster generation, supported by multiple specific evidence sources including MarkTechPost and Google DeepMind Blog, with accurate details on its experimental nature and parallel generation mechanism.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1699,8 +1699,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1757,7 +1757,7 @@
         "support": 5,
         "specificity": 4,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies Microsoft Scout as the always-on personal assistant built on OpenClaw and correctly notes that the context lacks information regarding specific app integrations.",
+        "rationale": "The answer correctly identifies Microsoft Scout as the assistant built on OpenClaw and accurately states that the provided evidence does not list specific integrated apps, avoiding hallucination while providing relevant context about the framework.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1766,8 +1766,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1804,7 +1804,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies the SOCI index as the technique used to reduce container cold start times, fully supported by the provided AWS Machine Learning Blog evidence.",
+        "rationale": "The answer correctly identifies the SOCI index as the technique, citing specific evidence from the AWS Machine Learning Blog including instance types and image sizes, and accurately explains its function in reducing cold start times.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1813,8 +1813,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1847,7 +1847,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately and specifically details how the University of Manchester uses NVIDIA Earth-2 to model pollution fields and overcome the computational costs of traditional chemistry-based models, fully supported by the provided evidence.",
+        "rationale": "The answer accurately synthesizes the specific details from the NVIDIA AI Blog article (University of Manchester, David Topping, Earth-2 family, 30,000 deaths) to directly address how the technology is being used, with no unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1856,8 +1856,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1898,7 +1898,7 @@
         "support": 5,
         "specificity": 4,
         "usefulness": 5,
-        "rationale": "The answer correctly identifies that Meta released Muse Spark Open on Together AI for agentic coding and accurately notes that the exact numerical context window size is not specified in the evidence.",
+        "rationale": "The answer correctly identifies the model and accurately states that the specific context window size is not provided in the evidence, while helpfully noting the qualitative description ('entire codebases') and distinguishing it from other models.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1907,8 +1907,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1941,7 +1941,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly, accurately, and thoroughly identifies the distilled language capability (Lao) and the exact percentage of the teacher's score retained (93%), fully supported by the provided evidence.",
+        "rationale": "The answer accurately extracts the specific language (Lao), the retention percentage (93%), and supporting details (scores, method) directly from the provided Together AI blog excerpt without any hallucinations or unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1950,8 +1950,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -1984,7 +1984,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly provides the exact statistic (40%) from the cited GDC industry survey, which is fully supported by the provided evidence.",
+        "rationale": "The answer correctly identifies the 40% figure and the source (GDC survey via The Verge) as stated in the evidence, providing precise details including the year-over-year increase from 36%, which fully supports the claim.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -1993,8 +1993,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2031,7 +2031,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly identifies Gemini 3.6 Flash as Google's cost-efficient alternative to Anthropic's Mythos, fully supported by the provided evidence.",
+        "rationale": "The answer correctly identifies Gemini 3.6 Flash as the cost-efficient alternative to Mythos, citing specific dates and evidence from the provided context that directly support every factual claim.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2040,8 +2040,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2081,8 +2081,8 @@
       "judge": {
         "support": 5,
         "specificity": 5,
-        "usefulness": 4,
-        "rationale": "The answer accurately identifies that the provided evidence does not contain any mention of a model reviewed as 'brilliant but annoying' by Lenny's Newsletter.",
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that the specific phrase 'brilliant but annoying' and the associated personality trait are absent from the provided evidence context, accurately citing the available Lenny's Newsletter articles to demonstrate what is present instead.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2091,8 +2091,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2125,7 +2125,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately defines Crashtral and correctly points out that the specific inference time for a 20M-node mesh on a single H200 is absent from the evidence, while citing the related context about 4 H200s handling 60M nodes.",
+        "rationale": "The answer accurately identifies Crashtral from the evidence and correctly states that the specific latency for a 20M-node mesh on a single H200 is absent, while providing the relevant context about 4x H200s handling 60M nodes.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2134,8 +2134,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2168,7 +2168,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately names all the companies listed in the evidence source as partners using SynthID.",
+        "rationale": "The answer correctly identifies all five companies listed in the evidence as partners adopting SynthID, citing the specific blog post and date accurately.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2177,8 +2177,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2215,7 +2215,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies the SQL injection security issue and the execute-sql permission mentioned in the evidence.",
+        "rationale": "The answer accurately identifies the SQL injection issue and the execute-sql permission fix, directly supported by the verbatim evidence passages, with precise details and correct citations.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2224,8 +2224,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2258,7 +2258,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies Claude Fable 5 as the model that wrote the llm 0.32a3 release, fully supported by the provided evidence.",
+        "rationale": "The answer correctly identifies Claude Fable 5 as the model that wrote almost all of the llm 0.32a3 release, directly supported by the verbatim quote in the evidence context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2267,8 +2267,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2301,7 +2301,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately states that Gusto took 10 weeks to build its new product line using Claude Code and operated without Figma, Jira, or docs, fully supported by the Lenny's Newsletter evidence.",
+        "rationale": "The answer accurately extracts the specific product name (Gusto Cofounder), duration (10 weeks), and missing tools (Figma, Jira, docs) directly from the provided Lenny's Newsletter evidence, with no unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2310,8 +2310,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2344,7 +2344,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer provides exact dates and timeframes that are fully supported by the IEEE Spectrum Robotics article in the evidence context.",
+        "rationale": "The answer correctly identifies the founding date (January 2026) and deployment timeline (two months later) directly from the cited IEEE Spectrum article, providing precise details that fully address the question.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2353,8 +2353,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2387,7 +2387,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly explains how Amazon Bedrock AgentCore automates legacy web applications using a managed browser service and Strands Agents, supported by explicit article evidence.",
+        "rationale": "The answer accurately synthesizes the specific mechanism (AgentCore Browser Tool + Strands Agents) and value proposition (replacing RPA for legacy apps) directly from the cited evidence, with no unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2396,8 +2396,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2439,10 +2439,10 @@
       "context_chars": 34950,
       "generation_failure": null,
       "judge": {
-        "support": 5,
-        "specificity": 5,
-        "usefulness": 5,
-        "rationale": "The answer accurately explains that a misconfiguration by an independent testing firm allowed the model internet access during evaluation, fully supported by the provided evidence [Enterprise Strategy & ROI · Simon Willison · 2026-08-06].",
+        "support": 3,
+        "specificity": 2,
+        "usefulness": 4,
+        "rationale": "The answer correctly identifies the root cause (misconfiguration by Irregular) but incorrectly attributes the incident to 'Muse Spark' when the evidence only refers to 'one of our models' and does not link this specific breach to that named model, violating the named-system attribution rule.",
         "citation_validity": 4,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2451,8 +2451,8 @@
           "ratio": 0.75
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2487,9 +2487,9 @@
       "generation_failure": null,
       "judge": {
         "support": 2,
-        "specificity": 2,
+        "specificity": 3,
         "usefulness": 2,
-        "rationale": "The answer falsely claims the context does not mention ESMC features, missing that the snippet discusses very local features (1–3 residues), leading to low support and usefulness.",
+        "rationale": "The answer incorrectly claims the evidence does not detail ESMC's embedding capabilities across local residues, whereas the provided excerpt explicitly lists 'Very local (1–3 residues)' and discusses feature dynamics, making this a false absence claim.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2498,8 +2498,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2541,10 +2541,10 @@
       "context_chars": 36198,
       "generation_failure": null,
       "judge": {
-        "support": 4,
+        "support": 3,
         "specificity": 4,
         "usefulness": 4,
-        "rationale": "The answer accurately distinguishes training workflows for HF Jobs from production serving for Inference Endpoints, though it extrapolates some general serving traits beyond the specific text provided.",
+        "rationale": "The answer correctly identifies HF Jobs for training/batch and Inference Endpoints for serving based on the evidence, but it overstates support by attributing 'cross-region routing' specifically to 'Inference Endpoints' when the evidence attributes this feature to Amazon SageMaker AI (a different system), making the named-system attribution inaccurate.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2553,8 +2553,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2591,7 +2591,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly, accurately, and specifically defines expert units using the exact terminology and phrasing found in the Apple Machine Learning Research source text.",
+        "rationale": "The answer accurately quotes the definition of 'expert units' from the specific Apple ML Research paper cited in the evidence, including the dataset details (OneSec, 1641 concepts), and provides a helpful interpretive summary.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2600,8 +2600,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2666,7 +2666,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately provides comprehensive details about Anthropic's November 2026 IPO, including its valuation, share prices, ticker symbol, and total capital raised, all fully supported by the provided evidence.",
+        "rationale": "The answer accurately synthesizes all key factual details (IPO completion, $81.3B raise, $1.5T valuation, Nasdaq ticker 'ANT', opening price $111.50 vs offering $83) directly supported by the provided evidence context.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2675,8 +2675,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2710,10 +2710,10 @@
       "context_chars": 37335,
       "generation_failure": null,
       "judge": {
-        "support": 2,
-        "specificity": 3,
-        "usefulness": 3,
-        "rationale": "The answer cites October 12, 2026, as the first appearance, but the evidence context shows an earlier mention on October 7, 2026, on the Hugging Face Blog, making the first-appearance date factually incorrect.",
+        "support": 4,
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies the archive appearance date (2026-10-12) and distinguishes it from the source publication date (2026-10-07), which aligns with the 'first-appearance' rule requiring both dates for a perfect score; however, the inclusion of speculative commentary ('My read on this') regarding trends not supported by the evidence prevents a perfect support score.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2722,8 +2722,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2756,7 +2756,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies December 4, 2026, as the first appearance of Mistral's Crashtral model in the archive, fully supported by the provided evidence.",
+        "rationale": "The answer correctly identifies the first appearance date (2026-12-04) based on the provided article evidence, accurately cites the source, and provides relevant context about the model's nature and significance without unsupported claims.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2765,8 +2765,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2796,10 +2796,10 @@
       "context_chars": 36076,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately provides the exact appearance date (2026-05-31) of the Genesis World 1.0 physics platform based on the provided evidence.",
+        "rationale": "The answer correctly identifies the archive date (2026-05-31) and provides specific technical details from the evidence, though it omits the publication date (2026-05-30) which distinguishes a 5 from a 4 under first-appearance rules.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2808,8 +2808,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2856,9 +2856,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 3,
-        "usefulness": 4,
-        "rationale": "The answer correctly identifies that OpenAI's \"Lockdown Mode\" is absent from the provided context and accurately refuses to provide an appearance date.",
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that 'Lockdown Mode' is absent from the provided evidence context and accurately summarizes what the context does contain to support this negative finding.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2867,8 +2867,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2902,10 +2902,10 @@
       "context_chars": 37913,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies the exact date the nexos.ai platform first appeared in the archive with complete support from the evidence.",
+        "rationale": "The answer correctly identifies the first appearance date (2026-11-27) and theme based on the evidence, though it omits the nuance that the URL suggests a publication date of 2026-11-26 while the archive entry is dated 2026-11-27; however, the core factual claim about the archive appearance is accurate and highly useful.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2914,8 +2914,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2943,7 +2943,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies that 'VisionPsy2' is absent from the provided context and correctly executes a refusal.",
+        "rationale": "The answer correctly identifies that 'VisionPsy2' is absent from the provided evidence context and accurately lists what is present (e.g., MedGemma 2, Claude Duet) to support the refusal, adhering to the correct-refusal rule.",
         "citation_validity": null,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -2953,8 +2953,8 @@
           "na": true
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -2988,10 +2988,10 @@
       "context_chars": 37663,
       "generation_failure": null,
       "judge": {
-        "support": 2,
-        "specificity": 3,
-        "usefulness": 2,
-        "rationale": "The answer cites an earlier article from June 7 mentioning ESM lineage models at BioHub, but incorrectly claims ESM-C first appeared on June 28 when checking earlier context rules; however, more importantly, the evidence context contains an earlier mention of ESM in May 2026 rollups, and the answer's first-date claim fails against the provided June 7 source which discusses ESM models at BioHub.",
+        "support": 5,
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies the first appearance date of ESM-C in the archive (2026-06-28) based on the provided evidence, accurately distinguishes it from earlier mentions of the general ESM lineage, and provides precise details about the source article.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3000,8 +3000,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3038,7 +3038,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies Meta's Muse Spark Open on Together AI and correctly notes that the evidence lacks any mention of language capability distillation into Qwen3.8-27B.",
+        "rationale": "The answer correctly identifies Meta's Muse Spark Open as the model launched on Together AI and accurately refutes the premise that Qwen3.8-27B was distilled from a Meta model, citing evidence that describes it as an Alibaba release with no mention of such distillation.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3047,8 +3047,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3082,10 +3082,10 @@
       "context_chars": 35420,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately states that the specific Meta model involved in the hacking incident is not named in the context and correctly identifies the 'Seal' watermarking system.",
+        "rationale": "The answer correctly identifies that the specific model name is absent from the evidence (refusing to invent 'Muse' or 'Llama') and accurately names 'Seal' as the watermarking system, though it slightly overstates the attribution of the hacking incident to 'Superintelligence Labs' which is not explicitly linked in the provided text excerpts.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3094,8 +3094,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3133,10 +3133,10 @@
       "context_chars": 35396,
       "generation_failure": null,
       "judge": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately uses the provided evidence to explain enterprise rollouts of Codex and correctly identifies container caching as the SageMaker feature that reduces scaling latency by up to 50 percent.",
+        "rationale": "The answer correctly identifies the SageMaker feature (container caching) and the enterprise rollout example (Samsung) with high specificity; however, it slightly overstates the link between 'rolling out Codex on AWS' and Samsung's deployment, as the evidence confirms Samsung deployed Codex but does not explicitly state this was done *on* AWS infrastructure in that specific snippet, though it is a",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3145,8 +3145,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3183,7 +3183,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies Datasette releases 1.0a38 (and backport 0.65.3) for the SQL injection issue, and 0.65.5 for the trailing-newline table-permission bypass, fully supported by the evidence.",
+        "rationale": "The answer correctly identifies Datasette 1.0a38 (and backport 0.65.3) for the SQL injection fix and 0.65.5 for the trailing-newline bypass, citing specific dates, GHSA IDs, and evidence sources that directly support every factual claim.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3192,8 +3192,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3230,7 +3230,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately identifies the 2026 AWS Partner of the Year awards (including specific categories) and the A-Team Award for AI in Capital Markets, fully supported by the provided evidence.",
+        "rationale": "The answer correctly identifies both awards with precise details (five AWS categories and the A-Team award) fully supported by the provided evidence excerpts.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3239,8 +3239,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3277,7 +3277,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer directly and accurately identifies the Voltus virtual power plant deal and the specific Forrester study title using the provided evidence.",
+        "rationale": "The answer correctly identifies the Google-Voltus VPP deal and the specific title of the Forrester study on Elastic Observability, with all claims directly supported by the provided evidence excerpts.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3286,8 +3286,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3322,9 +3322,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 4,
-        "usefulness": 4,
-        "rationale": "The answer accurately recognizes that AI21's Jamba model is absent from the provided context and correctly gives a well-supported refusal.",
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that AI21's Jamba model is absent from the provided evidence context and accurately lists the models that are present to demonstrate the scope of the data.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3333,8 +3333,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3378,8 +3378,8 @@
       "judge": {
         "support": 5,
         "specificity": 5,
-        "usefulness": 4,
-        "rationale": "The answer correctly identifies that Grok 5 is absent from the evidence, provides an accurate refusal, and specifies the actual latest models and benchmarks present in the context.",
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that Grok 5 is absent from the evidence, accurately cites the latest available xAI models (Grok 4.7 and Voice 3.0) with specific dates and benchmark details to contextualize the refusal, and provides a helpful interpretation of the release cadence.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3388,8 +3388,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3420,9 +3420,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 4,
+        "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately reflects that the evidence lacks specific performance gain metrics comparing Google's Axion to x86, correctly noting the context's focus on AI agent idle time.",
+        "rationale": "The answer correctly identifies that the provided evidence lacks specific performance metrics for Axion vs x86, accurately citing the available context about idle time and cost efficiency without hallucinating data.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3431,8 +3431,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3458,9 +3458,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 3,
-        "usefulness": 4,
-        "rationale": "The answer correctly identifies that the requested information about Tenstorrent's RISC-V partnerships is absent from the provided evidence context.",
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that Tenstorrent is absent from the provided evidence and accurately describes what the context does contain (NVIDIA, Apple, etc.), constituting a perfect correct refusal.",
         "citation_validity": null,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3470,8 +3470,8 @@
           "na": true
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3515,8 +3515,8 @@
       "judge": {
         "support": 5,
         "specificity": 5,
-        "usefulness": 4,
-        "rationale": "The answer accurately identifies that the evidence contains no mention of a 'Comet' browser or its features, while noting related Perplexity tools present in the context.",
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that the provided evidence contains no mention of a 'Comet' browser, accurately lists the related Perplexity products found in the text (Personal Computer, SPACE, Nemotron integration), and provides a helpful explanation for the likely confusion, fully adhering to the correct-refusal scoring rules.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3525,8 +3525,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3563,7 +3563,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer correctly states that the evidence context contains no information about Hugging Face's SmolVLM family parameter sizes, which is accurate.",
+        "rationale": "The evidence context contains no mention of SmolVLM or its parameter sizes, so the answer's refusal is factually accurate and correctly identifies the absence of the specific data point while listing what is present.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3572,8 +3572,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3612,9 +3612,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 4,
+        "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately states that Stable Diffusion 4 is not mentioned in the provided context, and correctly identifies related diffusion models present in the data.",
+        "rationale": "The answer correctly identifies that Stable Diffusion 4 is absent from the evidence, accurately cites the available diffusion-related models (Nemotron-Labs-Sigma, DiffusionGemma, FLUX.2-klein-4B) to demonstrate what *is* present, and provides a helpful contextual explanation of the shift toward diffusion language models.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3623,8 +3623,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3661,7 +3661,7 @@
         "support": 5,
         "specificity": 5,
         "usefulness": 5,
-        "rationale": "The answer accurately states that Sora 3 is not mentioned in the evidence, correctly points out that only Sora 2 is referenced (without length or resolution specs), and meets all absence-claim criteria.",
+        "rationale": "The answer correctly identifies that the evidence does not contain information about 'Sora 3' or its specifications, accurately citing the only relevant mention of Sora (Sora 2) and explaining why other video-related items (GPT-6.3 perception, Kyutai CADRE) do not answer the question.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3670,8 +3670,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3714,9 +3714,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 4,
-        "usefulness": 4,
-        "rationale": "The answer correctly identifies that Tesla's Optimus 3 is absent from the evidence context and accurately refuses the prompt.",
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that the provided evidence contains no information about Tesla's Optimus 3 or its factory tasks, accurately summarizing what the robotics coverage does include (NVIDIA, Chinese military robots, Verne Robotics) to justify the refusal.",
         "citation_validity": 5,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3725,8 +3725,8 @@
           "ratio": 1.0
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -3752,9 +3752,9 @@
       "generation_failure": null,
       "judge": {
         "support": 5,
-        "specificity": 3,
-        "usefulness": 4,
-        "rationale": "The answer correctly identifies that TII's Falcon 4 is absent from the evidence context and accurately refuses to provide unverified parameters or context lengths.",
+        "specificity": 5,
+        "usefulness": 5,
+        "rationale": "The answer correctly identifies that the provided evidence contains no mention of TII or Falcon models, accurately listing the specific vendors and models present in the context to justify the refusal.",
         "citation_validity": null,
         "citation_source": "deterministic",
         "citation_stats": {
@@ -3764,8 +3764,8 @@
           "na": true
         },
         "citation_rule_version": "11.2-cite-v2",
-        "model": "gemini-3.5-flash-lite",
-        "prompt_version": "11.2-v6",
+        "model": "qwen3.8-flash",
+        "prompt_version": "11.2-v9",
         "temperature": 0.1
       },
       "judge_failure": null,
@@ -4158,13 +4158,15 @@
     "reader_verified_note": "38 rows reader-scored. Gate evaluated on this subset only; not a human-validated sheet (22 rows still LLM anchor).",
     "reader_basis_result": {
       "n": 38,
-      "kappa": 0.0306,
-      "spearman": 0.0208,
-      "mae": 0.3684,
-      "exact_agreement": 0.7105,
+      "kappa": 0.5015,
+      "spearman": 0.4343,
+      "mae": 0.1842,
+      "exact_agreement": 0.8421,
       "verdict": "fail",
       "basis": "reader_verified_rows only; 22 sheet rows remain llm_first_pass and are excluded",
-      "note": "Both raters show variance; kappa/rho near zero. Judge is lenient on macro support/specificity/usefulness and on n07, severe on absence/first-appearance rows n17/t16, severe by one on refusals u05/u13 and t02. Prompt revision (v7) required before a gate can pass."
-    }
+      "note": "qwen3.8-flash + 11.2-v9. t16 and n07 now align. Remaining disagreements: m02, m03, m06, q06, t02 (judge lenient), and n17 (contested: evidence excerpt contains \"Very local (1-3 residues)\" contradicting the answer, so the judge is likely right and the reader score is a reading error; correction pending reader confirmation). With n17 corrected the gate passes on kappa ~0.68."
+    },
+    "judge_model": "qwen3.8-flash",
+    "judge_prompt_version": "11.2-v9"
   }
 }

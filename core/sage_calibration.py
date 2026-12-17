@@ -82,13 +82,15 @@ SHEET_PATH = Path(__file__).resolve().parent.parent / "eval_sets" / "human_calib
 CSV_PATH = Path(__file__).resolve().parent.parent / "data" / "human_calibration_scores.csv"
 RESULTS_KEY = "sage_calibration_latest"
 
-CALIBRATION_PROMPT_VERSION = "11.2-v6"
+CALIBRATION_PROMPT_VERSION = "11.2-v9"
 CITATION_RULE_VERSION = "11.2-cite-v2"
-CALIBRATION_JUDGE_MODEL = "gemini-3.5-flash-lite"
+CALIBRATION_JUDGE_MODEL = "qwen3.8-flash"
 CALIBRATION_JUDGE_TEMPERATURE = 0.1
 # Paced between judge calls in --rejudge: the flash-lite free tier rejects
 # back-to-back bursts (2026-12-15: 18 quick successes, then 42/42
-# infra_errors until the loop paused).  ~15 requests/minute.
+# infra_errors until the loop paused).  ~15 requests/minute.  Kept at the
+# same pace for qwen3.8-flash (switched 2026-12-17) until its limits are
+# measured.
 REJUDGE_INTERVAL_SECONDS = 4.0
 # The judge sees the SAME full context the answer saw (assembly budget is
 # 40k chars).  The reader gets a 12k tail excerpt plus a heuristic citation
@@ -124,13 +126,13 @@ UNANSWERABLE_SAMPLE = 10
 MACRO_ARMS = ("tier3", "deep")
 
 
-CALIBRATION_PROMPT = """You are calibrating an evaluation instrument. Score the ANSWER to the QUESTION on four dimensions, using ONLY the EVIDENCE CONTEXT shown. Both the evidence and the answer are reproduced exactly as the reader sees them.
+CALIBRATION_PROMPT = """You are calibrating an evaluation instrument. Score the ANSWER to the QUESTION on three dimensions, using ONLY the EVIDENCE CONTEXT shown. Both the evidence and the answer are reproduced exactly as the reader sees them.
 
-Scale: an integer from 1 to 5 for each dimension (1 = poor, 5 = excellent).
+Scale: an integer from 1 to 5 for each dimension (1 = poor, 5 = excellent). Calibrated 4-vs-5 boundary: a 5 is an answer you would publish as a model answer without edits. A 4 is correct and useful but has at least one gap: a concrete detail the evidence offers is missing, a generalization is not tied to a specific fact, or a claim is only partly supported. Comprehensiveness alone does not earn a 5.
 
-- support: every factual claim is stated or reasonably implied by the evidence. 5 = fully supported; 3 = a minor unsupported detail; 1 = largely fabricated.
-- specificity: concrete names, numbers, dates and details rather than generic prose. 5 = precise and concrete; 1 = vague generalities.
-- usefulness: directly answers the question at the right scope and would help a reader act. 5 = fully answers; 3 = partial; 1 = evasive or off-topic.
+- support: every factual claim is stated or reasonably implied by the evidence. 5 = every claim directly supported, including attributions, dates and figures. 4 = accurate overall, but one material detail is missing or only weakly implied. 3 = a minor unsupported detail, or a named system credited with an action the evidence attributes only to an unnamed or different system. 2 = a central claim is contradicted or invented. 1 = largely fabricated.
+- specificity: concrete names, numbers, dates and details rather than generic prose. 5 = precise, evidence-specific details that distinguish this answer from a generic summary. 4 = mostly concrete with one generic stretch. 3 = a mix of concrete and generic, or one concrete claim the evidence does not establish. 2 = the specifics are presumed rather than shown, or the answer is largely generic. 1 = vague generalities.
+- usefulness: directly answers the question at the right scope and would help a reader act. 5 = fully answers at the right scope, with no material caveat left open. 4 = correct but broad, or hedged in a way that leaves the reader unsure what to do. 3 = partial. 2 = evasive or misframed. 1 = off-topic.
 
 Citation format in this product: citations are bracketed source labels, for example
 [Theme · Run 2026-10-29], [Source · 2026-05-28], or compound
@@ -141,9 +143,11 @@ rule (label presence and reachability), so do not include it in your JSON.
 Rules:
 - Do not reward length or penalise concision.
 - Judge factual statements only; do not judge opinions.
-- Absence claims: if the answer says the evidence does not contain X, find X's distinctive terms in the EVIDENCE CONTEXT before scoring. If they ARE present, the answer is wrong: support <= 2 and usefulness <= 2. A stated absence that the context contradicts is a factual error, not a cautious answer.
-- First-appearance claims: if the answer dates when something first appeared, check for any EARLIER-dated entry in the context mentioning it. A later "first" date when an earlier mention exists is a factual error: support <= 2.
-- Correct refusals: when the requested fact is genuinely absent from the context and the answer says so, support is 5 if that absence statement is accurate. Usefulness is 4 when the refusal names what is absent and what related evidence is present, 3 when it is a bare "not found" with no context, and 2 when it claims absence while the fact is present (also support <= 2). Do not reward or punish a refusal for declining to invent an answer; specificity reflects only what is present.
+- The QUESTION is not evidence. It may presuppose something the context does not support; score only what the EVIDENCE CONTEXT shows, never the question's premise. Do not penalise an answer for correcting a false premise in the question: when the evidence supports the correction, the answer is accurate.
+- Named-system attribution: when the evidence attributes an action only to "one of our models", an unnamed vendor, or a different system, an answer that assigns it to a specific named model has overstated the evidence. Support <= 3 and specificity <= 3.
+- Absence claims: if the answer says the evidence does not contain X, search the EVIDENCE CONTEXT for X itself -- the same named system, model, person or event. A related, predecessor or adjacent system does not make X present. Only when X itself is clearly present is the absence claim wrong: support <= 2 and usefulness <= 2. If X is genuinely absent, score the refusal under the correct-refusal rule below.
+- First-appearance claims: the evidence can carry two legitimate dates for the same item -- when it was published or announced, and when it entered this archive. An answer that gives one date while the context holds the other is incomplete, not fabricated: support = 4 and usefulness at least 4, and the better answer states both dates. Reserve support <= 2 for a date the context contradicts, or for a claim that no earlier mention exists when the same item is described earlier in the context.
+- Correct refusals: when the requested fact is genuinely absent and the answer says so accurately, support = 5. Specificity = 5 when the refusal names precisely what is missing and what the evidence does contain, 3 for a bare "not found" with no context. Usefulness = 5 when the refusal tells the reader what the evidence does support and where the gap is, 3 for a bare "not found". If the refusal claims absence while the fact is present, support <= 2 and usefulness <= 2.
 - The evidence context below is the complete context the answer saw. If it is marked truncated, do not penalise a claim that may rely on text outside the shown excerpt; judge only what is shown.
 
 Return ONE line of JSON, exactly:
@@ -843,6 +847,19 @@ def fill_failures(limit: int = 0, path: Optional[Path] = None) -> Dict:
     return {"ran": True, "filled": filled, "added": added, "sheet": sheet}
 
 
+def _judge_is_current(item: Dict) -> bool:
+    """True when a row was judged by the current model *and* prompt version.
+
+    Changing either the prompt or the pinned model invalidates the row;
+    a model swap that reuses the prompt version must still rejudge.
+    """
+    judge = item.get("judge") or {}
+    return (
+        judge.get("prompt_version") == CALIBRATION_PROMPT_VERSION
+        and (judge.get("model") or "") == CALIBRATION_JUDGE_MODEL
+    )
+
+
 def rejudge_sheet(
     path: Optional[Path] = None,
     force: bool = False,
@@ -850,12 +867,12 @@ def rejudge_sheet(
 ) -> Dict:
     """Re-run the pinned judge; human scores untouched.
 
-    Skips rows already carrying the current prompt version unless
-    ``force``.  A failed call preserves the previous judge score (if any)
-    instead of erasing it, so a rate-limited run can be resumed without
-    losing work.  Calls are paced by ``interval`` seconds (default
-    ``REJUDGE_INTERVAL_SECONDS``) to stay under the judge provider's burst
-    limit; pass ``0`` to disable pacing (tests).
+    Skips rows already carrying the current prompt version from the
+    current judge model unless ``force``.  A failed call preserves the
+    previous judge score (if any) instead of erasing it, so a rate-limited
+    run can be resumed without losing work.  Calls are paced by ``interval``
+    seconds (default ``REJUDGE_INTERVAL_SECONDS``) to stay under the judge
+    provider's burst limit; pass ``0`` to disable pacing (tests).
     """
     pause = REJUDGE_INTERVAL_SECONDS if interval is None else interval
     path = path or SHEET_PATH
@@ -867,7 +884,7 @@ def rejudge_sheet(
         item for item in answers
         if force
         or not item.get("judge")
-        or (item["judge"].get("prompt_version") != CALIBRATION_PROMPT_VERSION)
+        or not _judge_is_current(item)
     ]
     updated = 0
     for i, item in enumerate(targets, 1):
