@@ -397,11 +397,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -457,10 +457,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 5,
+        "specificity": 4,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -543,11 +543,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
-        "specificity": 5,
+        "support": 4,
+        "specificity": 4,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -654,11 +654,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
-        "specificity": 5,
+        "support": 4,
+        "specificity": 4,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -773,7 +773,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -832,11 +832,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
+        "support": 4,
         "specificity": 5,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 2,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -935,7 +935,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1019,10 +1019,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 5,
+        "specificity": 4,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1090,10 +1090,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 5,
-        "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "specificity": 4,
+        "citation_validity": 4,
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1153,10 +1153,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 5,
+        "specificity": 4,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1219,11 +1219,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
-        "specificity": 5,
+        "support": 4,
+        "specificity": 4,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1312,9 +1312,9 @@
       "human": {
         "support": 4,
         "specificity": 5,
-        "citation_validity": 3,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "citation_validity": 5,
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1437,7 +1437,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1534,9 +1534,9 @@
       "human": {
         "support": 5,
         "specificity": 5,
-        "citation_validity": 5,
+        "citation_validity": 4,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1592,10 +1592,10 @@
       "judge_failure": null,
       "human": {
         "support": 4,
-        "specificity": 4,
+        "specificity": 3,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1654,7 +1654,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1707,9 +1707,9 @@
       "human": {
         "support": 5,
         "specificity": 5,
-        "citation_validity": 5,
+        "citation_validity": 4,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1773,10 +1773,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 4,
+        "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1819,11 +1819,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 5,
+        "support": 3,
         "specificity": 5,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1866,7 +1866,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1914,10 +1914,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 4,
+        "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -1960,7 +1960,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2000,10 +2000,10 @@
       "judge_failure": null,
       "human": {
         "support": 5,
-        "specificity": 5,
+        "specificity": 3,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2050,7 +2050,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2097,11 +2097,11 @@
       },
       "judge_failure": null,
       "human": {
-        "support": 3,
-        "specificity": 4,
+        "support": 5,
+        "specificity": 5,
         "citation_validity": 5,
-        "usefulness": 4,
-        "notes": "LLM-anchor (Option B): claude first-pass disagreement; see data/human_calibration_shortlist.csv"
+        "usefulness": 5,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2144,7 +2144,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2187,7 +2187,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2234,7 +2234,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2276,8 +2276,8 @@
         "support": 5,
         "specificity": 5,
         "citation_validity": 5,
-        "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "usefulness": 4,
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2320,7 +2320,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2363,7 +2363,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -2406,7 +2406,7 @@
         "specificity": 5,
         "citation_validity": 5,
         "usefulness": 5,
-        "notes": "LLM-anchor (Option B): read and confirmed; mirrors pinned judge"
+        "notes": "reader-verified 2026-12-17"
       }
     },
     {
@@ -4113,6 +4113,42 @@
           }
         }
       ]
-    }
+    },
+    "reader_verified_rows": [
+      "macro-tier3-m01",
+      "macro-deep-m01",
+      "macro-tier3-m02",
+      "macro-deep-m02",
+      "macro-tier3-m03",
+      "macro-deep-m03",
+      "macro-tier3-m04",
+      "macro-deep-m04",
+      "macro-tier3-m05",
+      "macro-deep-m05",
+      "macro-tier3-m06",
+      "macro-deep-m06",
+      "macro-tier3-m07",
+      "macro-deep-m07",
+      "macro-tier3-m08",
+      "macro-deep-m08",
+      "retrieval-q01",
+      "retrieval-q04",
+      "retrieval-q06",
+      "retrieval-q10",
+      "retrieval-q12",
+      "retrieval-q16",
+      "retrieval-q18",
+      "retrieval-q21",
+      "retrieval-n01",
+      "retrieval-n04",
+      "retrieval-n08",
+      "retrieval-n10",
+      "retrieval-n14",
+      "retrieval-n16",
+      "retrieval-n23",
+      "retrieval-q09"
+    ],
+    "reader_verified_at": "2026-12-17",
+    "reader_verified_note": "32 rows reader-scored in the blind CSV and imported. On these rows the judge scores overall 5 everywhere; kappa is 0 by definition (zero judge variance) and Spearman undefined. Not a gate verdict: the sample is near-ceiling and excludes the flagged disagreement rows."
   }
 }
