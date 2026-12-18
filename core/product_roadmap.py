@@ -22,7 +22,7 @@ STATUS_LABELS = {
     STATUS_PLANNED: ("🗓️", "Planned"),
 }
 
-LAST_UPDATED = "2026-12-11"
+LAST_UPDATED = "2026-12-18"
 
 # Evidence-layer facts shown as proof on the roadmap page (Phase 10.2).
 ARCHIVE = {"passages": 26_465, "articles": 4_909, "avg_tokens": 712}
@@ -239,7 +239,7 @@ PROGRAMS = [
             {
                 "number": "11",
                 "title": "Measurement you can trust",
-                "status": STATUS_IN_PROGRESS,
+                "status": STATUS_SHIPPED,
                 "headline": "Confidence intervals, not lucky scores.",
                 "user_value": (
                     "Shipping decisions become statistically defensible: "
@@ -263,7 +263,7 @@ PROGRAMS = [
             {
                 "number": "12",
                 "title": "News as stories",
-                "status": STATUS_PLANNED,
+                "status": STATUS_IN_PROGRESS,
                 "headline": "See the event and how it evolved.",
                 "user_value": (
                     "Related coverage is grouped into a story with a source "
@@ -272,6 +272,16 @@ PROGRAMS = [
                     "says what is new, escalating, resolved or contradicted."
                 ),
                 "proof": "Cluster precision and recall on hand-labelled pairs; a human-checked change feed.",
+                "milestones": [
+                    ("12.1", "Story clusters", STATUS_IN_PROGRESS,
+                     "Articles are grouped into stories on the Stories page — each with a source count, a timeline, and a per-article similarity showing why it belongs. Merges are reversible and wrong members can be detached. Implementation landed 2026-12-18; the gate awaits 100 hand-labelled article pairs."),
+                    ("12.2", "Story-aware briefs", STATUS_PLANNED,
+                     "Daily briefs group coverage by story and label how many sources report it, so repetition drops and corroboration is visible."),
+                    ("12.3", "Since-last-run change feed", STATUS_PLANNED,
+                     "A delta view says what is new, escalating, or resolved since the last run — what changed, not just what happened."),
+                    ("12.4", "Auditable clustering", STATUS_PLANNED,
+                     "Cluster and change-feed eval sets with recorded, repeatable verdicts; grouping explainability in the UI."),
+                ],
             },
             {
                 "number": "13",
@@ -320,25 +330,25 @@ PROGRAMS = [
 NOW_NEXT_LATER = [
     {
         "lane": "Now",
-        "icon": "📐",
-        "title": "Phase 11 — measurement you can trust",
+        "icon": "🗞️",
+        "title": "Phase 12 — news as stories",
         "body": (
-            "The paired A/B harness is live and its self-check passed: "
-            "identical runs stay flat and a 5% injected decline is caught. "
-            "It also re-enabled the FTS sparse leg on 88/88 questions, but "
-            "honestly found no detectable end-to-end gain, so the default "
-            "stays conservative. Next: human-calibrated judging, "
-            "citation/answerability metrics, then one shipping rule."
+            "Measurement is now trustworthy (Phase 11 closed: paired gates, "
+            "a human-calibrated judge, citation and refusal metrics). The "
+            "current work groups related coverage into stories with source "
+            "counts and reversible merges, then briefs and a since-last-run "
+            "change feed. The cluster gate is 100 hand-labelled article "
+            "pairs at precision and recall ≥ 0.85."
         ),
     },
     {
         "lane": "Next",
-        "icon": "🗞️",
-        "title": "Phases 12–13 — stories and exact answers",
+        "icon": "🔢",
+        "title": "Phase 13 — exact answers",
         "body": (
-            "Group related coverage into stories with a source count and "
-            "timeline, and answer counts, lists, and timelines precisely from "
-            "a structured index with read-only tools."
+            "Answer counts, lists, comparisons, and timelines precisely from "
+            "a structured entity index with read-only tools, so numbers are "
+            "queried rather than guessed from prose."
         ),
     },
     {

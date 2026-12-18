@@ -11,10 +11,13 @@ article embedding (Phase 3, only when a run was saved), **full-text acquisition*
 and marks `summary_only` / `failed` / `skipped` honestly), **passage chunking**
 (Phase 10.2 — `core/chunker.py`, 4.7 in the ingest hook, bounded by
 `chunk_backfill_limit`; slices new full-text articles into sentence-boundary
-passages on `article_chunks` and embeds them best-effort), and the
-monthly-synthesis due-check (Phase 6.1, on **every** pipeline run — month
-rollover must not be skipped when no new articles arrived). None can fail the
-run.
+passages on `article_chunks` and embeds them best-effort), **story clustering**
+(Phase 12.1 — `core/story_clusterer.py`, hook 4.8: incremental centroid
+assignment of newly embedded articles into `stories`, bounded by
+`story_assign_limit`, plus the due-checked HDBSCAN recluster — merge-only and
+reversible), and the monthly-synthesis due-check (Phase 6.1, on **every**
+pipeline run — month rollover must not be skipped when no new articles
+arrived). None can fail the run.
 
 Phase 10.1 also ships `backfill_content.py` (resumable backlog drain) and
 `eval_content_extraction.py` (per-source extraction-yield spike). Extraction is
@@ -51,6 +54,33 @@ working.
   `chunk_id` + offsets into citations, and lets the UI highlight the supporting
   span. Kill switches: `CHUNKING_ENABLED=false` (chunking + chunk embedding) and
   `CHUNK_EMBEDDING_ENABLED=false` (embedding only).
+
+### News structure (Phase 12.1 — `core/story_clusterer.py`)
+
+Articles are grouped into **stories** (`stories` + `articles.story_id`,
+migration 25) on the existing article-level teaser embeddings — one
+comparable 768-dim Cloudflare BGE space. Incremental assignment processes the
+`get_unassigned_articles` backlog **chronologically** (the ±72h window
+semantics require it): nearest active story centroid at cosine ≥
+`story_match_threshold` (0.78) joins the story, else a new one is founded.
+**Anti-runaway guards (migration 26, 2026-12-18 fix loop):** a story stops
+accepting members once it is older than `story_max_span_days` (14) at the
+incoming article's run_date, and accepts at most `story_max_per_source` (10)
+articles from one source — the first backfill let a daily newsletter chain
+into a 1,123-article centroid-drift black hole; `backfill_stories.py
+--repair` dissolves violators back into the backlog for guarded reassignment.
+Centroids are exact AVGs of member embeddings, recomputed in SQL on every
+attach/merge/detach (`refresh_story_stats`). The nightly recluster
+(`scikit-learn` HDBSCAN, cosine metric, due-checked via
+`app_settings.story_recluster_state`) proposes **merges only** with stable id
+mapping (union-find over co-clustered stories; dominant story keeps its id);
+every merge is logged in `story_merges` and reversible (`unmerge_story`), and
+wrong members can be detached back into the backlog. Stories are a grouping
+layer — the article stays the citation unit. Kill switch:
+`story_clustering_enabled`; knobs: `get_story_settings()`. Manual drain:
+`python backfill_stories.py`. Gate + eval: `core/story_eval.py` (100
+hand-labelled pairs, precision/recall ≥0.85). UI: `pages/13_Stories.py`.
+Full schema/RPC reference: [SUPABASE.md](SUPABASE.md#stories-phase-121--news-structure).
 
 ## Classification Modes
 
@@ -134,6 +164,8 @@ TF-IDF synthetic documents. Edit `config/themes.py` to retrain the classifier.
 │                   context prefixes; embeddings via gateway)      │
 │  • Embedding     (Phase 3 — article + passage vectors through    │
 │                   the gateway's EMBEDDING task)                  │
+│  • Story Clusterer (Phase 12.1 — incremental centroid assignment │
+│                   + nightly HDBSCAN merge recluster; reversible) │
 │  • Hybrid Retrieval (Phase 5 — FTS + pgvector, RRF fusion,       │
 │                   temporal bounds and gate-tuned decay)          │
 │  • Sage Pipeline (Phase 7 — Scout → Analyst → Fact-Checker;      │

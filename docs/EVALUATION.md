@@ -77,6 +77,7 @@ For contrast, these are the four **classifier gates** in `core/classifier.py`. T
 | 8 | **Capacity eval** | Coverage and processed fraction under different article caps | Manual | `python eval_capacity_gate.py` | `scratch/eval_4_4_results.json` |
 | 9 | **Ranking eval** | Which articles are fed: source diversity, duplicates, age, overlap | Manual, deterministic | `python eval_ranking_gate.py` | `scratch/eval_4_6_results.json` |
 | 10 | **Paired A/B harness** | Mean paired difference between configs A and B, bootstrap 95% CI, win rate | Manual | `python -m core.eval_ab` | `app_settings.eval_ab_latest` / `eval_ab_selfcheck_latest` |
+| 11 | **Story-cluster pair eval** | Precision/recall of story assignment on 100 stratified hand-labelled article pairs | Manual | `python -m core.story_eval` | `app_settings.story_eval_latest`, Eval Sets |
 
 ### 3.2 Run-quality judge suite (7 metrics)
 
@@ -170,6 +171,23 @@ Claims are extracted with the 10.3 prompts; each `[Theme · Month/Run …]` or `
 
 **Recorded run (2026-12-17):** citation precision **0.908** (262 claims; gate passes narrowly), recall **1.000**, refusal accuracy **10/10 = 1.000**, label validity 0.996. The audit judge for this run was `gemini-3.5-flash-lite`; the module now pins **`deepseek-v4.1-flash`** (the Gemini free-tier quota was exhausted on 2026-12-17, and DeepSeek tracked the calibrated Qwen judge on the 11.2 prompt at lower latency). The precision split matters: **rollup labels 0.973, article labels 0.868** — article-level citations (specific source + date) are below the 0.9 bar on their own; e.g. `retrieval-q10` cites the 2026-10-01 NVIDIA AI Blog entry for Earth-2/Topping claims, but that entry is about GPT-6 Astra. Deterministic flags: 1 placeholder (`n07`), 1 corpus-scope mismatch (`n01`, fabricated 2026-11-27→12-15 window), 1 first-appearance risk (`t02`, earlier 2026-10-07 mention), 80 theme-reachability flags (heuristic; e.g. Lockdown Mode cited under Governance). 12 offline tests. Snapshot key: `sage_answerability_latest`.
 
+### 3.11 Story-cluster pair eval (`core/story_eval.py`, 12.1)
+
+The Phase 12.1 step gate: **cluster precision AND recall ≥0.85 on 100
+hand-labelled article pairs**. `--generate` samples a stratified sheet from
+the live archive (seed 121, 30-day window): same-story 30 (predicted
+positive) / borderline cross-story 30 (cosine 0.70–0.85 within 3 days) /
+same-source negatives 20 / random negatives 20; identical-title pairs
+(re-ingested copies) are skipped so they cannot inflate precision. The
+reader labels a **blind CSV** (`--export-csv`: no stratum, predicted label,
+or cosine visible) — "do these two articles report the same news event?".
+`--analyze` computes precision (wrong merges) and recall (missed merges) on
+labelled pairs only — unlabelled rows are excluded, never zeros — and
+snapshots `story_eval_latest`. `--stats` prints the cluster-count sanity
+report (size distribution, top corroborated stories) that accompanies the
+gate's manual-count check. The sheet is git-tracked
+(`eval_sets/story_pairs_12_1.json`) and renders on Eval Sets.
+
 ---
 
 ## 4. Evaluation gates
@@ -195,6 +213,7 @@ Claims are extracted with the 10.3 prompts; each `[Theme · Month/Run …]` or `
 | **Answerability gate** | 11.3 | `python -m core.sage_answerability --gate` | extracted claims vs cited evidence; refusals on verified-absent questions | citation precision ≥0.9; refusal accuracy ≥0.8. **PASSED 2026-12-17 (pre-verdict):** precision 0.908, refusal 1.000 | `sage_answerability_latest` |
 | **FTS sparse-leg A/B** | 11.1 (applied) | `python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'` | FTS `and` vs `cascade` + coverage sort on the 10.4 set | paired bootstrap 95% CI; recorded verdict (not a permanent gate) | `eval_ab_latest` |
 | **Evaluation gate 9** | 11.4 | `python -m core.sage_eval --eval-gate9` (legacy `--gate9`) | paired A/B (`core.eval_ab` preset sage), 3 seeds, bootstrap 95% CI; decision block / ship / do_not_ship_on_null / insufficient_data | block on a CI entirely below zero; ship only on a CI entirely above zero; a null result is not evidence; page 7 renders the CI band and per-question deltas | `sage_eval_gate9_latest` |
+| **Cluster gate** | 12.1 | `python -m core.story_eval --analyze` | story assignment vs 100 hand-labelled article pairs (blind CSV) | ≥100 labelled pairs; precision AND recall ≥0.85; cluster count sanity-checked against a manual count (`--stats`). **Implementation landed 2026-12-18; the sanity check caught a runaway newsletter chain (1,123 articles) → migration-26 event-lifecycle guards + `--repair` fix loop; gate pending reader labels** | `story_eval_latest` |
 
 ### 4.2 Recorded outcomes (for orientation, not a substitute for the docs)
 
@@ -294,6 +313,8 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | `monthly_synthesis_enabled` | True | no Tier-3 rollup job |
 | `retrieval_fts_query_mode` | `and` | `or` / `cascade` are gated candidates; the setting is the switch |
 | `classification_mode` = `deterministic` | `hybrid` | skip classifier gate 3 (LLM) |
+| `story_clustering_enabled` | True | no story assignment or recluster (existing stories stay readable) |
+| `story_recluster_enabled` | True | incremental assignment only; no HDBSCAN merge pass |
 
 ---
 
@@ -305,7 +326,7 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | ~~**11.2**~~ **done 2026-12-17** | Human calibration: 60-answer sheet, human reader scored 38/60 blind rows, pinned rubric judge (`qwen3.8-flash`, `11.2-v9`, `11.2-cite-v2`), git-tracked sheet workflow (`--score` / CSV / `--fill-failures` / `--rejudge`), gate computed on `reader_verified_rows` | **PASSED** on the reader basis: κ **0.679** (≥0.6), ρ 0.593 (below 0.7), MAE 0.158, exact 84%. Thin/ceiling-heavy; 22 unread rows remain as holdout |
 | ~~**11.3**~~ **done 2026-12-17 (pre-verdict)** | Answerability metrics (`core/sage_answerability.py`): citation precision/recall on extracted claims, link validity, refusal correctness on verified-absent questions | **PASSED narrowly**: citation precision **0.908** (≥0.9; rollup 0.973 / article 0.868), refusal accuracy **1.000** (≥0.8); human spot check of the audit sheet recommended |
 | ~~**11.4**~~ **done 2026-12-17** | Evaluation gate 9 (`core.sage_eval --eval-gate9` / `--gate9`) wraps the paired A/B harness and turns its CI into a shipping decision; page 7 shows the CI band, per-question deltas, and calibration status; shipping rule in [SAGE.md](SAGE.md) §5.4 | **DONE**: gate 8 retained for historical comparison; every Phase 12–14 change uses gate 9 |
-| **12.1** | Story clustering | cluster precision/recall ≥0.85 on 100 hand-labelled pairs |
+| **12.1** *(implementation landed 2026-12-18)* | Story clustering (`core/story_clusterer.py`, migration 25, Stories page, `core/story_eval.py`) | cluster precision/recall ≥0.85 on 100 hand-labelled pairs — **gate pending reader labels** |
 | **12.2** | Story-aware briefs | repetition reduction ≥30%; no Coverage/faithfulness regression |
 | **12.3** | Change feed | change-feed precision ≥0.8 on 50 human-checked items |
 | **12.4** | Cluster/change-feed eval sets + explainability | same as 12.1/12.3, repeatable |
@@ -341,6 +362,8 @@ Rollback: if a theme's score drops below the pre-experiment baseline, the auto-a
 | `app_settings.eval_ab_selfcheck_latest` | Latest A/A + injected-degradation validation of the harness |
 | `app_settings.sage_calibration_latest` | Judge-vs-human κ/Spearman, per-dimension agreement, and calibration gate verdict |
 | `app_settings.sage_grounding_state` | Grounding-guard action audit (capped history) |
+| `app_settings.story_eval_latest` | Latest 12.1 cluster-gate verdict: precision/recall, confusion counts, per-stratum breakdown, labelled basis |
+| `app_settings.story_recluster_state` | Nightly recluster due-check stamp + last result |
 | `quality_evaluations` / `sage_evaluations` | Per-run and per-reply judge rows |
 | `llm_calls` | Cost, latency, model, and provenance for every LLM call (including eval runs) |
 
@@ -367,6 +390,14 @@ python -m core.sage_calibration --analyze     # kappa / Spearman + gate
 python -m core.eval_ab --preset fts --metric article_ndcg --overrides-b '{"retrieval_fts_min_coverage":2}'
 python -m core.eval_ab --preset fts --metric passage_recall
 python -m core.eval_ab --preset sage --arm-a tier3 --arm-b tier3 --seeds 3
+
+# --- Story clustering (Phase 12.1) ---
+python backfill_stories.py                    # drain the assignment backlog (+ recluster)
+python -m core.story_eval --generate          # 100-pair stratified sheet
+python -m core.story_eval --export-csv        # blind labelling CSV
+python -m core.story_eval --import-csv        # import reader labels
+python -m core.story_eval --analyze           # precision/recall + cluster gate
+python -m core.story_eval --stats             # cluster-count sanity report
 
 # --- Evaluations without a pass/fail gate ---
 python -m core.sage_eval --arm tier3        # one macro-eval arm

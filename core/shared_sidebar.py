@@ -18,6 +18,7 @@ _NAV_GROUPS = [
         ("pages/3_Keyword_Analysis.py", "Keyword Analysis", "🔑", "keywords"),
         ("pages/6_Trend_Analytics.py", "Trend Analytics", "📈", "trends"),
         ("pages/4_Sources.py", "Sources", "📰", "sources"),
+        ("pages/13_Stories.py", "Stories", "🗞️", "stories"),
     ]),
     ("Sage & memory", [
         ("pages/11_Sage.py", "Sage", "🔮", "sage"),

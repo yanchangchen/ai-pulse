@@ -47,6 +47,9 @@ JSON, and the content/chunk ingest steps become no-ops).
 | 22 | [`22_article_content.sql`](22_article_content.sql) | full-text content fields, backfill RPC, status view |
 | 23 | [`23_article_chunks.sql`](23_article_chunks.sql) | `article_chunks` passage library + chunk RPCs |
 | 24 | [`24_passage_retrieval.sql`](24_passage_retrieval.sql) | passage-evidence RPCs (`best_chunks_for_articles`, `match_article_chunks`) |
+| 25 | [`25_stories.sql`](25_stories.sql) | `stories` + `articles.story_id` + `story_merges`, assignment/merge RPCs, `v_story_backlog` |
+| 26 | [`26_story_guards.sql`](26_story_guards.sql) | anti-runaway matcher guards (span cap, per-source cap), `get_story_violators` + `dissolve_story` repair RPCs |
+| 27 | [`27_story_span_anchor.sql`](27_story_span_anchor.sql) | `refresh_story_stats` anchors `first_seen` at founding (span-cap ratchet fix) |
 
 ## Dependency notes
 
@@ -54,3 +57,6 @@ JSON, and the content/chunk ingest steps become no-ops).
 - **20 before 21** — the scope migration alters the table created by 20.
 - **22 before 23** — chunks carry character offsets into `articles.content_text`.
 - **13 before 18** — `answer_mode` alters `sage_evaluations`.
+- **14 before 25** — story centroids are computed from `article_embeddings`; articles without a vector stay out of the assignment backlog.
+- **25 before 26** — the guard migration replaces 25's matcher signature and adds the repair RPCs.
+- **26 before 27** — the anchor fix replaces the stats function 25 created, closing the span-cap ratchet the guards exposed.

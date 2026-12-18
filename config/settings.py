@@ -752,3 +752,50 @@ def get_sage_settings() -> dict:
     return merged
 
 
+# ---------------------------------------------------------------------------
+# Story clustering (Phase 12.1 — news structure)
+# ---------------------------------------------------------------------------
+_STORY_DEFAULTS = {
+    # Kill switch: False stops incremental assignment AND the recluster job
+    # (existing stories stay readable; nothing is deleted).
+    "story_clustering_enabled": True,
+    # Incremental assignment: join the nearest active story centroid when
+    # cosine >= threshold within the ±window; else found a new story.
+    # Conservative on purpose — wrong merges are worse than no merges
+    # (ROADMAP_V2 §7); the nightly recluster + manual merge tool close gaps.
+    "story_match_threshold": 0.78,
+    "story_match_window_hours": 72,
+    # Anti-runaway guards (2026-12-18 fix loop — the first backfill let a
+    # daily newsletter chain into a 1,123-article centroid-drift black hole).
+    # A story stops accepting members once it is older than max_span_days at
+    # the incoming article's run_date (events are bounded; long sagas become
+    # successive stories), and accepts at most max_per_source articles from
+    # any one source (the 11th same-outlet article adds no corroboration).
+    # 0 disables each guard.
+    "story_max_span_days": 14,
+    "story_max_per_source": 10,
+    # Repair backstop: stories above this size are dissolved and reassigned
+    # by `backfill_stories.py --repair` (also span/per-source violators).
+    "story_max_articles": 100,
+    # Per-run ingest cap (articles assigned per pipeline run; the backlog
+    # drains over runs, mirroring content/chunk backfill limits).
+    "story_assign_limit": 300,
+    # Nightly HDBSCAN recluster (merge-only, stable id mapping, reversible).
+    "story_recluster_enabled": True,
+    "story_recluster_interval_hours": 24,
+    "story_recluster_window_days": 14,
+    "story_recluster_min_cluster_size": 2,
+    "story_recluster_min_samples": 2,
+}
+
+
+def get_story_settings() -> dict:
+    """Return story-clustering settings, merging custom_settings.json."""
+    custom = load_custom_settings()
+    merged = dict(_STORY_DEFAULTS)
+    for key in _STORY_DEFAULTS:
+        if key in custom:
+            merged[key] = custom[key]
+    return merged
+
+

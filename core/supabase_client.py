@@ -2431,6 +2431,345 @@ class SupabaseManager:
             logger.error(f"Failed to save conversations to sync_metadata: {e}")
             return False
 
+    # ------------------------------------------------------------------
+    # Phase 12.1 — Story clustering (news structure)
+    # ------------------------------------------------------------------
+    # All wrappers degrade to empty/None/False when offline or pre-migration
+    # (migration 25_stories.sql) — clustering is additive and must never fail
+    # an ingestion run.  The assignment backlog is the database itself
+    # (articles.story_id IS NULL), so backfills resume by re-running.
+
+    @staticmethod
+    def _coerce_vector(value) -> Optional[List[float]]:
+        """PostgREST renders pgvector columns as '[...]' strings; accept both."""
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str) and value.startswith("["):
+            try:
+                parsed = json.loads(value)
+                return parsed if isinstance(parsed, list) else None
+            except (ValueError, TypeError):
+                return None
+        return None
+
+    def get_unassigned_articles(self, limit: int = 500) -> List[Dict]:
+        """Articles with an embedding but no story, OLDEST run_date first.
+
+        Chronological order matters: incremental assignment matches within a
+        ±72h window, so backfill must process articles in archive order.
+        Returns [] (never raises) when unavailable / pre-migration / drained.
+        """
+        if not self.available:
+            return []
+        try:
+            response = self.client.rpc(
+                "get_unassigned_articles", {"limit_count": int(limit)}
+            ).execute()
+            rows = []
+            for r in response.data or []:
+                if not r.get("article_id"):
+                    continue
+                vec = self._coerce_vector(r.get("embedding"))
+                if not vec:
+                    continue
+                r["embedding"] = vec
+                r["run_date"] = str(r.get("run_date") or "")
+                rows.append(r)
+            return rows
+        except Exception as e:
+            logger.warning(f"get_unassigned_articles RPC failed: {e}")
+            return []
+
+    def match_story_for_article(
+        self,
+        query_embedding: List[float],
+        run_date: str,
+        window_hours: int = 72,
+        min_similarity: float = 0.78,
+        source_name: Optional[str] = None,
+        max_span_days: int = 14,
+        max_per_source: int = 10,
+    ) -> Optional[Dict]:
+        """Nearest active story centroid within the window + guards, or None.
+
+        Guards (migration 26): the story must be <= max_span_days old at the
+        article's run_date and hold < max_per_source articles from the same
+        source — the anti-runaway fix for centroid-drift chaining.
+
+        None covers both "no match" and RPC failure — the caller founds a new
+        story in either case, which is the conservative direction (a duplicate
+        story under-merges; the recluster and manual merge tool close it).
+        """
+        if not self.available or not query_embedding or not run_date:
+            return None
+        try:
+            response = self.client.rpc("match_story_for_article", {
+                "query_embedding": query_embedding,
+                "p_run_date": run_date,
+                "p_window_hours": int(window_hours),
+                "p_min_similarity": float(min_similarity),
+                "p_source_name": source_name,
+                "p_max_span_days": int(max_span_days),
+                "p_max_per_source": int(max_per_source),
+            }).execute()
+            rows = response.data if isinstance(response.data, list) else []
+            return rows[0] if rows and rows[0].get("story_id") else None
+        except Exception as e:
+            logger.warning(f"match_story_for_article RPC failed: {e}")
+            return None
+
+    def get_story_violators(
+        self,
+        max_span_days: int = 14,
+        max_articles: int = 100,
+        max_per_source: int = 10,
+    ) -> List[Dict]:
+        """Active stories violating the event-boundary guards (repair set)."""
+        if not self.available:
+            return []
+        try:
+            response = self.client.rpc("get_story_violators", {
+                "p_max_span_days": int(max_span_days),
+                "p_max_articles": int(max_articles),
+                "p_max_per_source": int(max_per_source),
+            }).execute()
+            return response.data or []
+        except Exception as e:
+            logger.warning(f"get_story_violators RPC failed: {e}")
+            return []
+
+    def dissolve_story(self, story_id: str) -> bool:
+        """Repair: return a runaway story's members to the backlog.
+
+        Refused (False) when the story targets a live merge — unmerge first.
+        """
+        if not self.available or not story_id:
+            return False
+        try:
+            response = self.client.rpc(
+                "dissolve_story", {"p_story_id": story_id}
+            ).execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning(f"dissolve_story RPC failed: {e}")
+            return False
+
+    def create_story_from_article(self, article_id: str) -> Optional[str]:
+        """Found a new story from one article; returns the story id or None."""
+        if not self.available or not article_id:
+            return None
+        try:
+            response = self.client.rpc(
+                "create_story_from_article", {"p_article_id": article_id}
+            ).execute()
+            return response.data if isinstance(response.data, str) else None
+        except Exception as e:
+            logger.warning(f"create_story_from_article RPC failed: {e}")
+            return None
+
+    def attach_article_to_story(self, story_id: str, article_id: str) -> bool:
+        """Assign an article to an existing story (stats recomputed in SQL)."""
+        if not self.available or not story_id or not article_id:
+            return False
+        try:
+            response = self.client.rpc("attach_article_to_story", {
+                "p_story_id": story_id,
+                "p_article_id": article_id,
+            }).execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning(f"attach_article_to_story RPC failed: {e}")
+            return False
+
+    def merge_stories(
+        self, source_id: str, target_id: str, origin: str = "manual"
+    ) -> Optional[str]:
+        """Merge source into target; returns the reversible merge-log id."""
+        if not self.available or not source_id or not target_id:
+            return None
+        try:
+            response = self.client.rpc("merge_stories", {
+                "p_source_id": source_id,
+                "p_target_id": target_id,
+                "p_origin": origin,
+            }).execute()
+            return response.data if isinstance(response.data, str) else None
+        except Exception as e:
+            logger.warning(f"merge_stories RPC failed: {e}")
+            return None
+
+    def unmerge_story(self, merge_id: str) -> bool:
+        """Undo a logged merge, restoring exactly the recorded membership."""
+        if not self.available or not merge_id:
+            return False
+        try:
+            response = self.client.rpc(
+                "unmerge_story", {"p_merge_id": merge_id}
+            ).execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning(f"unmerge_story RPC failed: {e}")
+            return False
+
+    def detach_article_from_story(self, article_id: str) -> bool:
+        """Drop a wrong member back into the assignment backlog."""
+        if not self.available or not article_id:
+            return False
+        try:
+            response = self.client.rpc(
+                "detach_article_from_story", {"p_article_id": article_id}
+            ).execute()
+            return bool(response.data)
+        except Exception as e:
+            logger.warning(f"detach_article_from_story RPC failed: {e}")
+            return False
+
+    def get_stories(
+        self,
+        status: Optional[str] = "active",
+        theme_filter: Optional[str] = None,
+        min_sources: int = 0,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> List[Dict]:
+        """Story rows for the UI / eval, newest last_seen first."""
+        if not self.available:
+            return []
+        try:
+            query = self.client.table("stories").select(
+                "id, canonical_title, first_seen, last_seen, article_count, "
+                "source_count, theme_name, status, key_entities, merged_into, "
+                "created_at, updated_at"
+            )
+            if status:
+                query = query.eq("status", status)
+            if theme_filter:
+                query = query.eq("theme_name", theme_filter)
+            if min_sources > 0:
+                query = query.gte("source_count", int(min_sources))
+            response = (
+                query.order("last_seen", desc=True)
+                .order("article_count", desc=True)
+                .range(offset, offset + max(limit, 1) - 1)
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            logger.warning(f"get_stories failed: {e}")
+            return []
+
+    def get_story_by_id(self, story_id: str) -> Optional[Dict]:
+        if not self.available or not story_id:
+            return None
+        try:
+            response = (
+                self.client.table("stories")
+                .select("*")
+                .eq("id", story_id)
+                .limit(1)
+                .execute()
+            )
+            rows = response.data or []
+            return rows[0] if rows else None
+        except Exception as e:
+            logger.warning(f"get_story_by_id failed: {e}")
+            return None
+
+    def get_story_articles(self, story_id: str) -> List[Dict]:
+        """Story members with cosine-to-centroid (explainability)."""
+        if not self.available or not story_id:
+            return []
+        try:
+            response = self.client.rpc(
+                "get_story_articles", {"p_story_id": story_id}
+            ).execute()
+            return response.data or []
+        except Exception as e:
+            logger.warning(f"get_story_articles RPC failed: {e}")
+            return []
+
+    def get_story_merges(
+        self, include_undone: bool = False, limit: int = 50
+    ) -> List[Dict]:
+        """Merge audit log, newest first (the unmerge tool reads this)."""
+        if not self.available:
+            return []
+        try:
+            query = self.client.table("story_merges").select("*")
+            if not include_undone:
+                query = query.eq("undone", False)
+            response = (
+                query.order("created_at", desc=True)
+                .limit(max(limit, 1))
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            logger.warning(f"get_story_merges failed: {e}")
+            return []
+
+    def get_story_window_articles(
+        self, since_date: str, limit: int = 5000
+    ) -> List[Dict]:
+        """Recluster input: embedded articles (assigned or not) since a date."""
+        if not self.available or not since_date:
+            return []
+        try:
+            response = self.client.rpc("get_story_window_articles", {
+                "p_since": since_date,
+                "p_limit": int(limit),
+            }).execute()
+            rows = []
+            for r in response.data or []:
+                vec = self._coerce_vector(r.get("embedding"))
+                if not r.get("article_id") or not vec:
+                    continue
+                r["embedding"] = vec
+                r["run_date"] = str(r.get("run_date") or "")
+                rows.append(r)
+            return rows
+        except Exception as e:
+            logger.warning(f"get_story_window_articles RPC failed: {e}")
+            return []
+
+    def get_story_source_pairs(self, story_ids: List[str]) -> List[Dict]:
+        """(story_id, source_name) rows for the given stories' members.
+
+        Feeds the recluster's per-source merge guard (combined membership
+        must not exceed story_max_per_source for any one source).
+        """
+        if not self.available or not story_ids:
+            return []
+        rows: List[Dict] = []
+        try:
+            ids = [str(s) for s in story_ids]
+            for i in range(0, len(ids), 100):
+                resp = (
+                    self.client.table("articles")
+                    .select("story_id, source_name")
+                    .in_("story_id", ids[i:i + 100])
+                    .execute()
+                )
+                rows.extend(resp.data or [])
+            return rows
+        except Exception as e:
+            logger.warning(f"get_story_source_pairs failed: {e}")
+            return []
+
+    def get_story_backlog_stats(self) -> Dict:
+        """One-row health/gate view (v_story_backlog); {} pre-migration."""
+        if not self.available:
+            return {}
+        try:
+            response = (
+                self.client.table("v_story_backlog").select("*").limit(1).execute()
+            )
+            rows = response.data or []
+            return rows[0] if rows else {}
+        except Exception as e:
+            logger.warning(f"get_story_backlog_stats failed: {e}")
+            return {}
+
 
 # ------------------------------------------------------------------
 # Local JSON Fallback Helpers for User Feedback

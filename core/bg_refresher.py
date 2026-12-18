@@ -246,6 +246,36 @@ class BackgroundRefresher:
             except Exception as chunk_embed_err:
                 logger.warning("Passage chunk embedding failed: %s", chunk_embed_err)
 
+            # 4.8 Story clustering (Phase 12.1) — best-effort: assign newly
+            # embedded articles to stories (incremental centroid match), then
+            # run the HDBSCAN recluster when due (merge-only, reversible).
+            # Neither step may fail the run.
+            try:
+                from config.settings import get_story_settings
+                from core.story_clusterer import (
+                    assign_unassigned_articles,
+                    recluster_if_due,
+                )
+                story_settings = get_story_settings()
+                if story_settings.get("story_clustering_enabled", True):
+                    story_stats = assign_unassigned_articles(
+                        limit=int(story_settings.get("story_assign_limit", 300)),
+                        progress=cls.update_progress,
+                    )
+                    if story_stats.get("processed"):
+                        cls.update_progress(
+                            f"[STORY] Assigned {story_stats['processed']} article(s): "
+                            f"{story_stats['assigned']} joined stories, "
+                            f"{story_stats['created']} new"
+                        )
+                    recl = recluster_if_due(progress=cls.update_progress)
+                    if recl.get("applied"):
+                        cls.update_progress(
+                            f"[STORY] Recluster merged {recl['applied']} story pair(s)"
+                        )
+            except Exception as story_err:
+                logger.warning("Story clustering failed: %s", story_err)
+
             # 5. Monthly rollups (Phase 6.1) — best-effort Tier-3 synthesis.
             # Runs even when no new articles were persisted: month rollover
             # and the biweekly current-month refresh must not be skipped.

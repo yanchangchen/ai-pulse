@@ -4,7 +4,8 @@ All pages share `core/shared_sidebar.py` (nav + background-refresh status) and
 `core/design_system.py` (adaptive CSS tokens, `sanitize_summary_html()`).
 
 The sidebar nav is **grouped** (Daily intelligence / Sage & memory / Quality &
-evidence / Project) with caption separators; the "Sage & memory" group holds
+evidence / Project) with caption separators; "Daily intelligence" includes
+**Stories** (`pages/13_Stories.py`, Phase 12.1); the "Sage & memory" group holds
 both **Sage** (`pages/11_Sage.py`) and **Memory Wiki** (`pages/5_History.py`). Each page
 calls `render_sidebar_nav(current=<nav key>)` so its own link renders bold
 with a ▸ active marker (keys live in `_NAV_GROUPS`). The summarisation-engine
@@ -191,6 +192,20 @@ any Sage change. Summary:
   `sage_reply_feedback` and ride on the message dict; down-ratings with
   corrections become negative exemplars in Sage's prompt (Phase 8.1).
 - Requires Supabase; local mode shows a connect notice. Session keys `sage_*`.
+
+## `pages/13_Stories.py` — Stories (Phase 12.1)
+
+Story clusters over the article stream (Supabase-driven; no session data
+needed). Stats row from `v_story_backlog` (active stories, assigned
+articles, backlog, corroborated ≥2-source stories, avg size). **Browse tab**:
+theme/status/min-source/title filters; per-story expander with member
+articles, cosine-to-centroid explainability, per-member ✂️ Detach (returns
+the article to the assignment backlog), and a manual 🔗 Merge control.
+**Merge history & maintenance tab**: the reversible `story_merges` log with
+↩️ Undo, plus manual "assign backlog now" / "run recluster now" buttons
+(with a dry-run checkbox) mirroring the pipeline hooks. Kill-switch and
+missing-migration notices degrade gracefully. The Phase 12.3 "Since last
+run" change feed will land on this page.
 
 ## `pages/12_Product_Roadmap.py`
 

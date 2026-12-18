@@ -1,6 +1,6 @@
 # AI Pulse Roadmap v2 — Evidence, Measurement, Structure, Delivery
 
-**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 in progress: 11.1 closed 2026-12-14** (paired A/B harness passed A/A 3.5% + 100% injected-degradation detection; the FTS sparse-leg A/B re-enabled the leg on 88/88 questions but recorded no detectable end-to-end difference, so the default stays `and`). **11.2 COMPLETE 2026-12-17** (human reader scored 38/60 rows; gate passed on the reader basis: κ 0.679, ρ 0.593, judge `qwen3.8-flash` + `11.2-v9`; 22 unread rows remain as holdout). **11.3 COMPLETE 2026-12-17 (pre-verdict)** (citation precision 0.908, refusal accuracy 1.000; article-level citations 0.868 remain the weak branch). **11.4 COMPLETE 2026-12-17: Phase 11 is closed** (gate 9 paired shipping rule; page 7 CI bands + calibration status). **Phase 12 next.** Headline 10.4 finding: the FTS sparse leg was inert for natural-language questions (`websearch_to_tsquery` ANDs every content word); 11.1 implemented the `or`/`cascade` construction and gated it.
+**Status:** planned 2026-12-03. **Phase 10 COMPLETE: 10.1 closed 2026-12-04; 10.2 closed 2026-12-10; 10.3 closed 2026-12-11; 10.4 closed 2026-12-11** (88-question passage eval, milestone-drift fix, citation gate 94.0% human-checked). **Phase 11 in progress: 11.1 closed 2026-12-14** (paired A/B harness passed A/A 3.5% + 100% injected-degradation detection; the FTS sparse-leg A/B re-enabled the leg on 88/88 questions but recorded no detectable end-to-end difference, so the default stays `and`). **11.2 COMPLETE 2026-12-17** (human reader scored 38/60 rows; gate passed on the reader basis: κ 0.679, ρ 0.593, judge `qwen3.8-flash` + `11.2-v9`; 22 unread rows remain as holdout). **11.3 COMPLETE 2026-12-17 (pre-verdict)** (citation precision 0.908, refusal accuracy 1.000; article-level citations 0.868 remain the weak branch). **11.4 COMPLETE 2026-12-17: Phase 11 is closed** (gate 9 paired shipping rule; page 7 CI bands + calibration status). **Phase 12 in progress: 12.1 implementation landed 2026-12-18; backfill + runaway-chain repair complete 2026-12-19** (8,927 articles → 5,672 active stories, 255 corroborated, 0 guard violators; migrations 25–27; gate pending — 100 reader-labelled pairs, sheet generated). Headline 10.4 finding: the FTS sparse leg was inert for natural-language questions (`websearch_to_tsquery` ANDs every content word); 11.1 implemented the `or`/`cascade` construction and gated it.
 **Product view:** for the aggregated, plain-English roadmap across *both* programs (Phases 0–9 and 10–15), open the **🗺️ Product Roadmap** page in the app (`pages/12_Product_Roadmap.py`). This document remains the technical sequencing contract.
 **Predecessor:** Phases 0–9 (Sage RAG) are complete — see [Future.md](../Future.md) and [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 **This document is the sequencing contract for the next program of work.** Every phase has a measurable gate; no phase starts before the previous gate passes or is explicitly waived in writing.
@@ -315,6 +315,42 @@ A/A and injected-regression tests pass, the human calibration set exists with a 
 
 **Why now:** the evidence layer (Phase 10) and the measurement layer (Phase 11) make clustering and delta claims testable. Without stories, the product is a list of articles; with them, it becomes situational awareness.
 
+> **Status (2026-12-18): 12.1 implementation LANDED; gate pending.**
+> `supabase/migrations/25_stories.sql` (`stories` + `articles.story_id` +
+> reversible `story_merges` log; chronological assignment backlog RPC;
+> ±72h / cosine ≥0.78 centroid match; exact centroid recomputation via
+> `refresh_story_stats`; merge/unmerge/detach repair RPCs; `v_story_backlog`).
+> `core/story_clusterer.py` (incremental assignment + resumable backfill +
+> HDBSCAN recluster — merge-only, stable id mapping via union-find over
+> co-clustered stories, due-checked nightly through
+> `app_settings.story_recluster_state`; `scikit-learn>=1.10` added).
+> Ingest hook 4.8 (best-effort, kill switch `story_clustering_enabled`).
+> `backfill_stories.py` CLI; `pages/13_Stories.py` (browse + explainability +
+> merge/unmerge/detach tools); `core/story_eval.py` (stratified 100-pair
+> sheet, blind CSV labelling, precision/recall gate ≥0.85, snapshot
+> `story_eval_latest`). **Backfill ran 2026-12-18:** 8,927 articles assigned,
+> 5,117 stories, recluster applied 176 reversible merges. **The cluster-count
+> sanity check caught a runaway chain** — a daily newsletter ("The Download")
+> chained into a 1,123-article / 35-source / 4.5-month centroid-drift black
+> hole; 30 violators held 2,034 articles (23%). **Fix loop (migration
+> 26_story_guards.sql):** event-lifecycle guards on the matcher (story age
+> ≤14d at join, ≤10 articles per source), the same span cap on recluster
+> merges, and `--repair` (undo touching merges → dissolve violators →
+> guarded chronological re-drain). **Repair ran 2026-12-19:** 31 stories
+> dissolved, 63 merges undone, 1,943 articles reassigned (72% join rate);
+> violators 30 → 2, top stories now bounded real events. Part 2 (migration
+> 27): `first_seen` anchored at founding (the ±72h tolerance ratcheted the
+> span-cap anchor) + per-source merge guard in the recluster planner.
+> 51 offline tests. **Final state (2026-12-19):** migration 27 applied,
+> final repair round done — **0 guard violators**, 8,927 articles in 5,672
+> active stories, 255 corroborated (≥2 sources), backlog 0. Pair sheet
+> generated (`eval_sets/story_pairs_12_1.json`, 100 pairs: same-story 30 /
+> borderline 30 / same-source-neg 20 / random-neg 20) and the blind CSV
+> exported (`data/story_pairs_scores.csv`). **Remaining for the 12.1 gate:**
+> the reader labels 100 pairs blind → `--import-csv` → `--analyze`
+> (precision AND recall ≥0.85); cluster count sanity-checked against a
+> manual count.
+
 ### Deliverables
 
 | Step | Deliverable | Achieves | Step gate |
@@ -509,7 +545,7 @@ A phase is done when:
 
 1. **Phase 10 done (2026-12-11):** evidence depth complete — full-text archive, passage library, passage citations, and the 88-question passage eval. Implementation notes in [ROADMAP_HISTORY.md](ROADMAP_HISTORY.md).
 2. **#1 retrieval fix — sparse leg (Phase 11.1, done 2026-12-14):** `or` / `cascade` query construction and the coverage-sorted OR filter are implemented behind `retrieval_fts_query_mode` (default `and`). The leg now fires on 88/88 questions, but the paired A/B found **no detectable end-to-end difference**; do not flip the default on a null result. Next candidates: content-text FTS, IDF-aware ranking, RRF re-tuning — each gated by `core.eval_ab --preset fts`.
-3. **Measurement validity (Phase 11):** 11.1 is closed (paired harness + instrument gate). **11.2 is closed 2026-12-17**: human reader scored 38/60 rows blind; judge `qwen3.8-flash` + `11.2-v9` + `11.2-cite-v2`; gate on `reader_verified_rows` = κ 0.679 PASS / ρ 0.593, MAE 0.158, exact 84%. Thin, ceiling-heavy pass; the 22 unread rows remain the holdout, and re-scoring ~10 rows blind would test rater consistency. **11.3 is closed 2026-12-17 (pre-verdict)**: citation precision 0.908 / recall 1.000 / refusal accuracy 1.000; rollup labels 0.973 but article labels 0.868, so citation-to-source selection is the follow-up. **11.4 is closed 2026-12-17**: evaluation gate 9 (`--eval-gate9`) is the shipping rule (block on regression, ship only on improvement, a null result is not evidence), page 7 shows the CI band, per-question deltas, and calibration status, and gate 8 stays for historical comparison. **Phase 11 is complete; Phase 12 next.** Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
+3. **Measurement validity (Phase 11):** 11.1 is closed (paired harness + instrument gate). **11.2 is closed 2026-12-17**: human reader scored 38/60 rows blind; judge `qwen3.8-flash` + `11.2-v9` + `11.2-cite-v2`; gate on `reader_verified_rows` = κ 0.679 PASS / ρ 0.593, MAE 0.158, exact 84%. Thin, ceiling-heavy pass; the 22 unread rows remain the holdout, and re-scoring ~10 rows blind would test rater consistency. **11.3 is closed 2026-12-17 (pre-verdict)**: citation precision 0.908 / recall 1.000 / refusal accuracy 1.000; rollup labels 0.973 but article labels 0.868, so citation-to-source selection is the follow-up. **11.4 is closed 2026-12-17**: evaluation gate 9 (`--eval-gate9`) is the shipping rule (block on regression, ship only on improvement, a null result is not evidence), page 7 shows the CI band, per-question deltas, and calibration status, and gate 8 stays for historical comparison. **Phase 11 is complete; Phase 12 started 2026-12-18** (12.1 implementation landed — see §7 status; gate pending migration application, backfill, and 100 reader-labelled pairs). Aspirational passage targets: Recall@10 ≥0.85, nDCG@10 ≥0.65. Full vocabulary and inventory: [EVALUATION.md](EVALUATION.md).
 4. **Product view:** when a step closes, update `core/product_roadmap.py` statuses/milestones — the 🗺️ Product Roadmap page is the user-facing plan; this file stays the engineering contract.
 5. **Security check before any public deploy:** pull 15.1 forward if the app will be reachable beyond localhost.
 

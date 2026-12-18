@@ -50,6 +50,34 @@ migrations.
 23. `supabase/migrations/23_article_chunks.sql` — `article_chunks` (Phase 10.2 passage chunks): `UNIQUE(article_id, chunk_index)`, exact `start_char`/`end_char` offsets into `articles.content_text` (never re-normalise), `context_prefix`, `embedding halfvec(768)`, `run_date`/`article_id`/partial-unembedded indexes; RPCs `get_articles_for_chunk_backfill` (server-side `p_skip_sources` source tiering — the storage-gate policy, `CHUNK_SKIP_SOURCES`) and `get_unembedded_chunks`; view `v_chunk_backlog`. There is deliberately **no `embed_text` column** — the embedded string is derived via `core.chunker.compose_chunk_embed_text(context_prefix, text, CHUNK_EMBED_MAX_CHARS)` at embed/re-embed time (≈1.5KB/row saved against the 12-month ≤300MB gate). **No HNSW index** (deferred 2026-12-04 at the gate: ~2KB/embedded row projected ≈420MB/12mo; 10.3 uses exact-ranked scans until rows >~150k or p95 >300ms, then prefer binary-quantize + halfvec rerank). Apply before `python backfill_chunks.py`; pre-migration deployments no-op the chunk steps. **Applied 2026-12-04; CLOSED 2026-12-10 — 26,465 chunks over 4,909 articles, embedding backlog 0, 100% `@cf/baai/bge-base-en-v1.5`, 0 over-cap rows.**
 24. `supabase/migrations/24_passage_retrieval.sql` — Phase 10.3 passage evidence, two RPCs returning the exact passage (`passage_text` + `start_char`/`end_char` offsets into `articles.content_text`) joined with article metadata. **`best_chunks_for_articles` is the runtime path** (added 2026-12-10): scoped exact scan over ONLY the retrieved articles' chunks (`article_id` index, `DISTINCT ON` keeps each article's best-matching chunk) — strictly additive, ranking never depends on it. **`match_article_chunks`** is the global top-k exact-ranked scan (no ANN over-fetch — HNSW deferred; bounds filter on `c.run_date`), kept for the 10.4 passage-recall eval, NOT called at runtime. Only embedded chunks participate. Pre-migration deployments skip passage attachment — retrieval never breaks while pending. **Global RPC applied 2026-12-06 (smoke: 6/8 hits passage-grounded; scan 270ms @ ~17k rows); scoped RPC applied 2026-12-10 after the retrieval gate caught the replace-the-leg design (Recall@10 0.917→0.542, p95 5.5s).**
 
+25. `supabase/migrations/25_stories.sql` — Phase 12.1 story clusters: `stories` (canonical title, `centroid halfvec(768)`, first/last seen, article/source counts, theme, `status` active|merged, `key_entities`), `articles.story_id`, and the reversible `story_merges` audit log. RPCs: `get_unassigned_articles` (chronological backlog — the database is the checkpoint), `match_story_for_article` (nearest active centroid, ±72h window, cosine ≥0.78, exact scan — no HNSW, the active set is small), `create_story_from_article`, `attach_article_to_story`, `merge_stories` / `unmerge_story` / `detach_article_from_story` (manual repair paths), `get_story_articles` (members + cosine-to-centroid explainability), `get_story_window_articles` (recluster input); `refresh_story_stats` recomputes centroid/counts/dates from members (exact AVG, no running-mean drift); view `v_story_backlog`. Pre-migration deployments no-op the clustering steps. **Pending application (2026-12-18).**
+
+26. `supabase/migrations/26_story_guards.sql` — Phase 12.1 fix loop (2026-12-18): the first backfill exposed a centroid-drift black hole (a daily newsletter chained into one 1,123-article / 35-source / 4.5-month "story"; 30 violators held 2,034 articles). Replaces `match_story_for_article` with a 7-arg version adding **event-lifecycle guards**: story age ≤ `p_max_span_days` (14) at the article's run_date, and < `p_max_per_source` (10) articles from the same source (0 disables each). Adds `get_story_violators` (span/size/per-source repair set) and `dissolve_story` (members back to the backlog, status `dissolved`; refuses live merge targets — unmerge first). Repair flow: `python backfill_stories.py --repair` (undo touching merges → dissolve violators → chronological re-drain under the guarded matcher → recluster). The recluster planner applies the same span cap to combined merge spans. **Pending application (2026-12-19).**
+
+27. `supabase/migrations/27_story_span_anchor.sql` — Phase 12.1 fix loop, part 2 (2026-12-19): `refresh_story_stats` no longer recomputes `first_seen` from members — it is anchored at founding. The ±72h ingest tolerance let back-dated joins ratchet `first_seen` earlier, resetting the matcher's span-cap age budget (one story reached a 17-day span). With the anchor fixed, `last_seen ≤ first_seen + story_max_span_days` is hard-bounded. The recluster also gained a client-side **per-source merge guard** (`filter_plans_by_source_cap` — two stories each under the cap could combine over it). **Pending application (2026-12-19).**
+
+## `stories` (Phase 12.1 — news structure)
+
+Story clusters group articles reporting the same news event, built on the
+article-level teaser embeddings (one comparable Cloudflare BGE space).
+`core/story_clusterer.py` drives two paths: **incremental assignment** at
+ingest (hook 4.8 — chronological, nearest active centroid within ±72h at
+cosine ≥ `story_match_threshold`, else a new story) and a **nightly HDBSCAN
+recluster** (merge-only, stable id mapping by member overlap, due-checked
+via `app_settings.story_recluster_state`; needs `scikit-learn`). Matching is
+guarded against runaway chaining (migration 26): a story stops accepting
+members at `story_max_span_days` (14) of age and `story_max_per_source` (10)
+articles per source — the first backfill's newsletter black-hole fix;
+`backfill_stories.py --repair` dissolves violators for guarded reassignment.
+Every merge
+is logged in `story_merges` and reversible; wrong members can be detached
+back into the backlog. Stories are a grouping layer — the article stays the
+citation unit. Kill switch: `story_clustering_enabled`. Manual drain:
+`python backfill_stories.py`. Gate: 100 hand-labelled pairs, precision AND
+recall ≥0.85 (`python -m core.story_eval`; sheet
+`eval_sets/story_pairs_12_1.json`, snapshot `story_eval_latest`). UI:
+`pages/13_Stories.py`.
+
 ## `llm_calls`
 
 Append-only Model Gateway call log (see `core/ai_gateway/call_log.py`): every completed
