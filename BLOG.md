@@ -8,7 +8,7 @@ Lessons learned building a multi-model AI news intelligence dashboard — one th
 
 ## 2026-12-17 — Phase 11: I graded the judge by hand, and the judge graded me back
 
-Labels: evals, sage, measurement, calibration
+Labels: evals, sage
 
 **The short version**: Phase 11 was supposed to be about making measurement trustworthy. It turned into the most humbling part of the project so far. I scored 38 Sage answers blind on a four-dimension rubric, and the exercise taught me more about evaluation than the previous ten phases combined: a judge that looks accurate can still be systematically generous, kappa can collapse while the two raters agree on 71% of rows, and my own scores were not the ground truth I assumed. By the end the judge passed its gate (kappa 0.679), the answerability metrics found a real citation-selection defect, and "ship only on a significant improvement" became the rule for every future change.
 
